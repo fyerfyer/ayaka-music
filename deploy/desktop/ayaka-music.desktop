@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Version=1.0
+Name=Ayaka Music Pipe
+Comment=Local music hub (RSS / Radio / Podcast / Local library)
+Exec=@CLI@ open
+Icon=ayaka-music
+Terminal=false
+Categories=AudioVideo;Audio;Player;
+StartupWMClass=ayaka-music
+Keywords=music;player;ayaka;podcast;radio;rss;

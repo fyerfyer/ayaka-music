@@ -1,0 +1,25 @@
+[Unit]
+Description=Ayaka Music Pipe local music server
+Documentation=file://@ROOT@/deploy/desktop/README.md
+After=graphical-session.target
+PartOf=graphical-session.target
+StartLimitIntervalSec=60
+StartLimitBurst=5
+
+[Service]
+Type=simple
+WorkingDirectory=@ROOT@
+Environment=NODE_ENV=production
+Environment=DBUS_SESSION_BUS_ADDRESS=unix:path=%t/bus
+Environment=PATH=@NODE_DIR@:%h/.local/bin:/usr/local/bin:/usr/bin:/bin
+Environment=AYAKA_LOG_PRETTY=0
+ExecStart=@NODE@ --env-file-if-exists=.env server/dist/index.js
+Restart=on-failure
+RestartSec=3
+TimeoutStopSec=20
+SyslogIdentifier=ayaka-music
+StandardOutput=journal
+StandardError=journal
+
+[Install]
+WantedBy=graphical-session.target

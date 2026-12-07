@@ -1,0 +1,213 @@
+# ayaka-music-pipe 配置模板
+#
+# 复制为 config/ayaka.yaml 后本机使用（该文件已在 .gitignore 中，可写真实密钥）。
+# 所有键都可以省略；省略时使用代码内置默认值。设置页保存时只写改过的键。
+# 手工修改本文件后需要重启服务；设置页保存即时生效。
+#
+# 环境变量只用于 ${VAR} 插值，不再逐项覆盖配置：
+#   ${VAR}             未设置时为空串
+#   ${VAR:-default}    未设置或为空串时用 default
+#   ${VAR:?message}    未设置或为空串时报错
+#   $$                 转义为字面量 $
+# 相对路径（如 skills.dirs / downloads.dir）按本文件所在目录解析。
+
+app:
+  host: 127.0.0.1                # 只允许 127.0.0.1 / ::1 / localhost；服务无鉴权
+  port: 8741
+  log_level: info                 # trace | debug | info | warn | error | fatal | silent
+  # 相对路径按本文件所在目录（config/）解析；../data = 仓库根 data/
+  data_dir: ../data
+  # 仓库根 config/：用户插件、skills、taste 都放这里
+  config_dir: .
+
+plugins:
+  dir: plugins                    # config/plugins/*.mjs|.cjs（.js 跟随 package 类型；CJS 建议 .cjs）
+  packages:                       # npm 包名/文件 URL，按顺序动态 import
+    - "@ayaka-music-pipe/plugin-rss"
+    - "@ayaka-music-pipe/plugin-radio-browser"
+  timeout_ms: 15000
+  search_cache_ttl_ms: 300000     # 0 = 关闭单源搜索结果缓存（聚合排序每次重跑）
+
+redis:
+  url: redis://127.0.0.1:6379      # BullMQ 公共任务队列；docker compose 会启动本机 Redis
+
+tasks:
+  queue:
+    enabled: true                 # Redis 不可用时启动阶段自动回退到进程内队列
+    prefix: ayaka                # 多实例并存时改成不同值，避免共用同一 Redis 队列
+    start_timeout_ms: 2000
+    search_concurrency: 4         # 搜索音源任务并发
+    lyrics_concurrency: 1         # Whisper 对齐串行（GPU/CPU 资源）
+
+search:
+  deadline_ms: 8000               # 聚合搜索总 deadline；到点返回已完成源
+  max_share: 0.6                  # head 段单来源最大占比
+  default_limit: 30               # Web/Agent 默认 head 条数
+  filter_versions: true           # 默认隐藏伴奏/纯音乐/器乐改编/卡拉OK/教学/鼓谱；查询明确要时放行
+  result_cache_ttl_ms: 120000     # 聚合结果缓存（Web，按查询/页/渠道/排序）；0 = 关闭
+  judge:
+    mode: "off"                   # off | budget | sync（听书/广播剧等 spoken-word）；默认关闭
+    max_items: 16                 # 只判 head 前 N 条
+    budget_ms: 4000               # Agent/非 Web 场景预算；到点返回已完成块
+    web_budget_ms: 1500           # Web 搜索结果预算（与版本裁判并行）
+    podcast: false                # 播客结果默认跳过音乐噪音裁判，规则/分类过滤仍生效
+    api_key: ""                   # 可选：Jev 兼容端点 API Key
+    base_url: ""                  # 可选：Jev 兼容端点；留空且未配置 key 时裁判关闭
+    model: jev-1.14.0
+    timeout_ms: 20000
+  version_filter:
+    mode: "off"                   # 规则层保留后的 Top N 再做一次版本语义判定；默认关闭
+    max_items: 12
+    budget_ms: 2500
+    web_budget_ms: 1200
+
+subscriptions:
+  enabled: true
+  poll_interval_min: 30           # 服务端检查订阅更新间隔
+  bootstrap_limit: 20             # 首次订阅拉取条数（标记已读，不产生未读洪水）
+  fetch_limit: 50                 # 每次检查最多拉取条数
+  retention_days: 180             # 已读更新保留天数
+  request_gap_ms: 1200            # 订阅间请求间隔（降低平台风控）
+  discovery:
+    max_queries: 8                # 精确名字查询上限
+    max_aliases: 8                # 品味档案别名额外查询上限
+    max_keywords: 4               # 歌ってみた/歌枠/Vtuber 等频道关键词上限
+    max_tags: 2                   # 类别标签同类探索上限（平台关键词兜底）
+    max_previews: 5               # 实际拉最新内容的候选上限
+    request_gap_ms: 800           # 发现请求间隔
+    deadline_ms: 25000            # 发现总 deadline
+    alias_lookup: true             # 用 MusicBrainz/UtaiteDB 查译名/罗马字别名
+    alias_lookup_timeout_ms: 6000 # 别名查询超时；失败不影响搜索
+    max_provider_aliases: 2       # 外部 provider 别名补搜上限
+    max_episode_searches: 2       # 名字查询补搜播客单集（含「歌ってみた」）上限
+    episode_limit: 20             # 单集证据每页条数
+    llm:
+      enabled: true               # 发现用 LLM 做 query 规划 + listwise 排序
+      base_url: ""                # 空 = 复用 ai.base_url；可填本机 llama.cpp 的 OpenAI 兼容端点
+      api_key: ""                 # 空 = 复用 ai.api_key
+      model: ""                   # 空 = 复用 ai.model
+      planner_timeout_ms: 8000    # query 规划超时；失败回退 OpenCC/短语表变体
+      ranker_timeout_ms: 15000    # listwise 排序超时；失败回退极简召回分
+      max_candidates: 12          # 交给 LLM 的候选上限
+      cache_ttl_ms: 600000        # 同 query/候选的 LLM 结果缓存（10 分钟）
+
+agent:
+  max_steps: 10                   # 单轮 ToolLoopAgent 步数上限
+  require_approval: true          # 写工具（建歌单/入队/下载等）先审批
+  context:
+    budget_tokens: 0              # 0 = 自动（上一轮 provider input_tokens 反馈压缩）
+    window_tokens: 0              # 0 = 自动读取 provider /models
+  skills:
+    dirs:
+      - ../assets/skills          # 内置文档资产；相对本文件目录
+      - skills                    # 用户 skill（config/skills），同名覆盖内置
+  preferences:
+    vocaloid_cover_only: false    # 可选：术曲/ボカロ 只推荐人声翻唱，原曲仅作识别
+  taste:
+    dirs:
+      - ../assets/taste           # 中性模板（profile/artists/scenes/voices Markdown）
+      - taste                     # 个人档案（config/taste），同名文件覆盖内置模板
+    exploration_ratio: 0.25       # 发现型推荐的探索位比例
+    max_per_artist: 2             # 同一批推荐单艺人最多几首
+    feedback_enabled: true        # 记录播放/完播/跳过与显式点赞/踩
+  knowledge:
+    external: true                # 允许 external_search / listenbrainz_similar 查外部源
+    timeout_ms: 6000              # 单个外部 provider 超时
+    cache_ttl_hours: 168          # 外部 provider 磁盘缓存（7 天）
+  websearch:
+    provider: tavily
+    api_key: ${AYAKA_WEBSEARCH_API_KEY}
+
+ai:
+  base_url: https://api.deepseek.com
+  api_key: ${OPENAI_API_KEY}
+  model: deepseek-flash
+
+downloads:
+  dir: ~/Music/ayaka
+  template: "{platform}/{artist}/{title}"
+  concurrency: 2
+  format: mp3
+  quality: 320K
+
+# 本地音乐：原地索引，不复制/移动文件；扫描在 Web「音乐库 → 本地音乐」手动触发。
+local:
+  dirs: []
+  lyrics_batch:
+    concurrency: 2
+    cross_source: false           # 批量歌词默认不跨源搜词（防风控）；开启后强制串行
+
+desktop_lyrics:
+  enabled: false
+  mode: bilingual                 # bilingual | original | translation
+  base_theme: default-dark        # Waylyrics 原主题；只叠加字号覆盖
+  font_size: 32                   # 主行字号 px
+  secondary_font_size: 0          # 0 = 主字号 0.7 倍
+  heartbeat_ms: 30000             # D-Bus name owner 不可用时的回退探测；0=关闭
+
+lyrics:
+  # 身份抽取：llm = LLM 从搬运/翻唱标题提取原曲名/原唱/别名；tags = 只信干净元数据与 tags。
+  # LLM 失败/超时本次不跑外部歌词源（不再回退规则猜歌名）。
+  match:
+    identity: llm
+    llm_timeout_ms: 20000         # 身份抽取超时；失败则本次不出外部歌词
+    negative_ttl_hours: 24
+    max_candidates: 12            # 去重后按 provider 轮转送入 LLM 的候选上限
+    budget_ms: 8000               # LrcApi/LRCLIB/跨源搜词 fan-out 总预算
+    llm_rank_budget_ms: 8000      # 统一 LLM 排序超时；失败/超时不自动选择，保留现有歌词
+
+  # AI 补翻：空 model = 复用 ai.model；可分块并发翻译。
+  # mode=fast 关闭 thinking（典型 3–6 秒）；quality 开启 thinking（更稳但 20–50 秒）。
+  translate:
+    mode: fast
+    model: ''
+    temperature: 0.3
+    max_lines_per_request: 50
+    concurrency: 2
+
+  # 歌词源：当前平台直取 → LrcApi/LRCLIB 并行 → 跨源搜词。
+  # LrcApi 由 docker compose 的 lrcapi 容器提供（127.0.0.1:28883）。
+  lrcapi:
+    enabled: true
+    base_url: http://127.0.0.1:28883
+    auth: ${AYAKA_LRCAPI_AUTH:-}
+    timeout_ms: 6000
+  lrclib:
+    enabled: true
+    base_url: https://lrclib.net
+    timeout_ms: 10000
+  cross_source:
+    enabled: true                # 当前插件无词时用标题/艺术家去其它声明 lyricsSource 的插件搜同曲
+  cover:
+    enrich: true                 # 缺封面时按平台精确 ID 补全（不覆盖已有封面）
+
+  align:
+    enabled: false
+    model: medium                 # tiny | base | small | medium | large-v3 | large-v3-turbo
+    device: auto                  # auto | cpu | cuda
+    compute_type: int8            # auto | int8 | float32 | int8_float32；Pascal 显卡用 int8
+    language: auto                # auto | ja | zh | en
+    beam_size: 1                  # 1 = 快且实测匹配更好；5 = 更慢的高质量解码
+    separate: auto                # off=混音 | auto=装了 Demucs 就用 | always=缺 Demucs 报错
+    demucs_model: htdemucs
+    vad: false                    # 歌曲默认关（Silero VAD 会过滤整首人声）
+    python: ${AYAKA_WHISPER_PYTHON}   # 留空 = 自动探测 python3 可 import lyric_align
+
+playback:
+  prefetch_next: true             # 临近结尾预解析下一首
+  cache_ttl_ms: 600000            # 已解析播放地址缓存；0 = 关闭
+  mpv_path: mpv
+  mpv_ao: null                    # null = mpv 自动选择；无音频设备环境可填 "null"
+  mpv_socket: null                # null = data_dir/mpv.sock
+
+tools:
+  yt_dlp: yt-dlp
+  ffmpeg: ffmpeg
+
+# 音源插件私有配置：PluginManager 注册前调用 plugin.configure()。
+# 修改后需重启；设置页不展示这些字段，避免密钥回显。
+# 字段由各插件 manifest.configSchema / README 决定；没有配置的插件可以省略整段。
+sources:
+  rss: {}
+  # radio-browser:
+  #   countrycode: JP

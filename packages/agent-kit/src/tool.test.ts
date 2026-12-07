@@ -1,0 +1,105 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { z } from 'zod';
+import { createTool, toolsetHash, toolSummary } from './tool.js';
+import { toolModelOutput, truncateUtf8, wrapUntrustedToolOutput } from './output.js';
+
+test('createTool：mutates/approval 由显式元数据推导', () => {
+  const read = createTool({
+    id: 'read',
+    description: 'read',
+    inputSchema: z.object({}),
+    execute: async () => ({}),
+  });
+  assert.equal(read.mutates, false);
+  assert.equal(read.approval, 'never');
+
+  const write = createTool({
+    id: 'write',
+    description: 'write',
+    inputSchema: z.object({}),
+    mutates: true,
+    execute: async () => ({}),
+  });
+  assert.equal(write.mutates, true);
+  assert.equal(write.approval, 'always');
+
+  const conditional = createTool({
+    id: 'conditional',
+    description: 'conditional',
+    inputSchema: z.object({ amount: z.number() }),
+    approval: (input) => (input as { amount: number }).amount > 100,
+    execute: async () => ({}),
+  });
+  assert.equal(conditional.mutates, true);
+  assert.equal(typeof conditional.approval, 'function');
+});
+
+test('createTool：非法工具 id 直接报错', () => {
+  assert.throws(
+    () =>
+      createTool({
+        id: 'bad id!',
+        description: 'x',
+        inputSchema: z.object({}),
+        execute: async () => ({}),
+      }),
+    /工具 id 非法/,
+  );
+});
+
+test('toolSummary：取 description 第一句并截断', () => {
+  assert.equal(toolSummary({ description: '跨源检索可播放条目。补充说明。' } as never), '跨源检索可播放条目');
+  assert.equal(toolSummary({ description: '没有句号但很长'.repeat(20) } as never).length, 80);
+});
+
+test('toolsetHash：包含 toModelOutput / summarize 源码', () => {
+  const base = {
+    id: 'x',
+    description: 'x',
+    inputSchema: z.object({}),
+    mutates: false,
+    approval: 'never' as const,
+    execute: async () => ({}),
+  };
+  const a = toolsetHash([base]);
+  const b = toolsetHash([
+    {
+      ...base,
+      toModelOutput: () => ({ type: 'text' as const, value: 'a' }),
+    },
+  ]);
+  const c = toolsetHash([
+    {
+      ...base,
+      summarize: () => 'summary',
+    },
+  ]);
+  assert.notEqual(a, b);
+  assert.notEqual(a, c);
+});
+
+test('truncateUtf8：按字节截断并保留合法 UTF-8', () => {
+  const text = 'ab😀cd';
+  const cut = truncateUtf8(text, 6, '…');
+  assert.ok(Buffer.byteLength(cut, 'utf8') <= 6);
+  assert.ok(!cut.includes('\uFFFD'));
+  assert.equal(truncateUtf8('short', 100), 'short');
+});
+
+test('toolModelOutput：模型侧输出按 maxOutputBytes 截断并带标记', () => {
+  const spec = {
+    id: 'x',
+    maxOutputBytes: 80,
+  };
+  const out = toolModelOutput(spec, {}, { text: 'x'.repeat(100) });
+  assert.match(out.value, /输出已截断/);
+  assert.ok(Buffer.byteLength(out.value, 'utf8') <= 80);
+});
+
+test('wrapUntrustedToolOutput：显式边界并清洗非法字符', () => {
+  assert.equal(
+    wrapUntrustedToolOutput('web.search', 'hello'),
+    '<tool_output tool="web_search">\nhello\n</tool_output>',
+  );
+});

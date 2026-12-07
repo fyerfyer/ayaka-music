@@ -1,0 +1,1 @@
+ALTER TABLE lyrics DROP COLUMN synced;

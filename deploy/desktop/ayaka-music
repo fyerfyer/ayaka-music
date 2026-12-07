@@ -1,0 +1,325 @@
+#!/usr/bin/env bash
+# Ayaka Music Pipe 用户级桌面控制：服务、Chrome 独立窗口、诊断、开发切换。
+set -euo pipefail
+
+SELF=$(readlink -f "${BASH_SOURCE[0]}")
+ROOT=$(cd "$(dirname "$SELF")/../.." && pwd)
+SERVICE="ayaka-music.service"
+API="http://127.0.0.1:8741"
+APP_CLASS="ayaka-music"
+PROFILE_DIR="$ROOT/data/chrome-app"
+CLI="${HOME}/.local/bin/ayaka-music"
+
+usage() {
+  cat <<'EOF'
+用法: ayaka-music <命令>
+
+  open                 启动服务（如未运行）并打开/聚焦 Chrome 独立窗口
+  start|stop|restart   管理 systemd --user 服务
+  status               服务状态 + /api/health
+  logs                 跟随 journalctl --user -u ayaka-music
+  doctor               检查运行依赖、MPRIS、插件健康、Chrome、容器
+  rebuild              pnpm install --frozen-lockfile && pnpm build && 重启服务
+  dev                  临时停服务并在仓库根跑 pnpm dev（退出后恢复）
+  play|pause|toggle    播放控制（REST）
+  next|prev|stop       播放控制（REST）
+  volume <0-100>       设置 mpv 音量
+  lyrics <cmd>         桌面歌词：start|stop|restart|status|reload|search|passthrough
+  install              安装/更新 systemd unit、桌面入口、图标、CLI
+  uninstall            卸载用户级集成（保留 config/ 与 data/）
+  help                 显示本帮助
+EOF
+}
+
+is_active() {
+  systemctl --user is-active --quiet "$SERVICE"
+}
+
+health_ok() {
+  curl -fsS --max-time 2 "$API/api/health" >/dev/null 2>&1
+}
+
+wait_health() {
+  local i
+  for i in $(seq 1 30); do
+    if health_ok; then return 0; fi
+    sleep 0.5
+  done
+  return 1
+}
+
+ensure_service() {
+  if ! systemctl --user cat "$SERVICE" >/dev/null 2>&1; then
+    echo "未安装 $SERVICE；请先执行: ayaka-music install" >&2
+    return 1
+  fi
+  if ! is_active; then
+    echo "启动 $SERVICE ..."
+    systemctl --user start "$SERVICE"
+  fi
+  if ! wait_health; then
+    echo "服务未在 15s 内就绪；查看日志: journalctl --user -u $SERVICE -n 100" >&2
+    return 1
+  fi
+}
+
+find_chrome() {
+  local candidate
+  for candidate in google-chrome google-chrome-stable chromium chromium-browser microsoft-edge; do
+    if command -v "$candidate" >/dev/null 2>&1; then
+      command -v "$candidate"
+      return 0
+    fi
+  done
+  return 1
+}
+
+focus_existing_window() {
+  command -v wmctrl >/dev/null 2>&1 || return 1
+  local win
+  win=$(wmctrl -x -l 2>/dev/null | awk -v c="$APP_CLASS" '$3 ~ ("(^|\\.)" c "$") { print $1; exit }')
+  if [[ -n "$win" ]]; then
+    wmctrl -i -a "$win" >/dev/null 2>&1 || true
+    return 0
+  fi
+  return 1
+}
+
+open_app() {
+  ensure_service
+  if focus_existing_window; then
+    echo "已聚焦 Ayaka Music Pipe 窗口"
+    return 0
+  fi
+
+  local chrome
+  if ! chrome=$(find_chrome); then
+    echo "未找到 Chrome/Chromium，退回默认浏览器"
+    xdg-open "$API/" >/dev/null 2>&1 &
+    return 0
+  fi
+
+  mkdir -p "$PROFILE_DIR"
+  echo "打开 Chrome 独立窗口 ..."
+  nohup setsid "$chrome" \
+    --user-data-dir="$PROFILE_DIR" \
+    --app="$API/" \
+    --class="$APP_CLASS" \
+    --window-size=1400,900 \
+    --no-first-run \
+    --no-default-browser-check \
+    --password-store=basic \
+    --disable-session-crashed-bubble \
+    >/dev/null 2>&1 &
+}
+
+cmd_status() {
+  systemctl --user status --no-pager "$SERVICE" || true
+  echo
+  if health_ok; then
+    curl -fsS "$API/api/health" | python3 -m json.tool 2>/dev/null || curl -fsS "$API/api/health"
+  else
+    echo "服务未响应 $API/api/health"
+  fi
+}
+
+cmd_doctor() {
+  local fail=0
+  section() { printf '\n%s\n' "$*"; }
+  ok() { printf '  ok    %s\n' "$*"; }
+  warn() { printf '  warn  %s\n' "$*"; }
+  bad() { printf '  FAIL  %s\n' "$*"; fail=$((fail + 1)); }
+
+  section "运行时"
+  if command -v node >/dev/null 2>&1; then
+    local major
+    major=$(node -p 'process.versions.node.split(".")[0]')
+    if [[ "$major" -ge 22 ]]; then ok "node $(node -v)"; else bad "node $(node -v)（需要 >= 22）"; fi
+  else
+    bad "未找到 node"
+  fi
+  command -v pnpm >/dev/null 2>&1 && ok "pnpm $(pnpm -v)" || warn "未找到 pnpm（只在 rebuild/dev 需要）"
+
+  section "构建与配置"
+  [[ -f "$ROOT/server/dist/index.js" ]] && ok "server/dist/index.js" || bad "缺少 server/dist/index.js（先 pnpm build）"
+  [[ -f "$ROOT/web/dist/index.html" ]] && ok "web/dist/index.html" || bad "缺少 web/dist/index.html（先 pnpm build）"
+  [[ -f "$ROOT/config/ayaka.yaml" ]] && ok "config/ayaka.yaml" || warn "config/ayaka.yaml 不存在（首次启动会生成）"
+  [[ -w "$ROOT/data" || ! -e "$ROOT/data" ]] && ok "数据目录 $ROOT/data" || bad "数据目录不可写: $ROOT/data"
+  [[ -f "$ROOT/config/skills/.keep" || -d "$ROOT/config/skills" ]] && ok "skills 目录 $ROOT/config/skills" || warn "skills 目录不存在（启动时会创建）"
+
+  section "systemd --user"
+  if systemctl --user cat "$SERVICE" >/dev/null 2>&1; then
+    ok "已安装 $SERVICE"
+    is_active && ok "服务 active" || bad "服务未运行（systemctl --user start $SERVICE）"
+    systemctl --user is-enabled --quiet "$SERVICE" && ok "已 enable（登录自启）" || warn "未 enable"
+  else
+    bad "未安装 $SERVICE（执行 ayaka-music install）"
+  fi
+
+  section "MPRIS / 桌面"
+  if command -v gdbus >/dev/null 2>&1; then
+    if gdbus call --session --dest org.freedesktop.DBus --object-path /org/freedesktop/DBus \
+      --method org.freedesktop.DBus.ListNames 2>/dev/null | grep -q 'org.mpris.MediaPlayer2.ayaka'; then
+      ok "org.mpris.MediaPlayer2.ayaka 已注册"
+    else
+      bad "D-Bus 上没有 Ayaka MPRIS（服务未运行或 D-Bus 不可用）"
+    fi
+  else
+    bad "未找到 gdbus"
+  fi
+  if health_ok; then
+    local mpris
+    mpris=$(curl -fsS "$API/api/health" | python3 -c 'import json,sys; d=json.load(sys.stdin).get("mpris",{}); print(d.get("enabled"), d.get("busName"), d.get("error"))' 2>/dev/null || true)
+    [[ "$mpris" == True* ]] && ok "health.mpris: $mpris" || warn "health.mpris: ${mpris:-未知}"
+    local plugin_health
+    plugin_health=$(curl -fsS "$API/api/health" | python3 -c '
+import json, sys
+for plugin in json.load(sys.stdin).get("plugins", []):
+    detail = (plugin.get("health") or {}).get("detail") or plugin.get("lastError") or ""
+    print("\t".join([plugin.get("platform", "?"), plugin.get("status", "?"), detail]))
+' 2>/dev/null || true)
+    if [[ -n "$plugin_health" ]]; then
+      while IFS=$'\t' read -r platform status detail; do
+        [[ -z "$platform" ]] && continue
+        if [[ "$status" == "ok" ]]; then ok "插件 $platform: $status${detail:+ ($detail)}"
+        else warn "插件 $platform: $status${detail:+ ($detail)}"
+        fi
+      done <<< "$plugin_health"
+    else
+      warn "没有可用的插件健康信息（/api/health.plugins 为空）"
+    fi
+  fi
+  if find_chrome >/dev/null 2>&1; then ok "Chrome: $(find_chrome)"; else warn "未找到 Chrome/Chromium（将回退默认浏览器）"; fi
+  command -v wmctrl >/dev/null 2>&1 && ok "wmctrl（窗口聚焦）" || warn "未找到 wmctrl（只能新开窗口，不能聚焦已有窗口）"
+  [[ -n "${DISPLAY:-}" ]] && ok "DISPLAY=$DISPLAY" || warn "当前 shell 没有 DISPLAY（系统服务里通常由桌面会话导入）"
+  [[ -n "${DBUS_SESSION_BUS_ADDRESS:-}" ]] && ok "D-Bus session 已设置" || warn "当前 shell 没有 DBUS_SESSION_BUS_ADDRESS"
+
+  section "播放/下载依赖"
+  command -v mpv >/dev/null 2>&1 && ok "$(mpv --version 2>/dev/null | head -1)" || bad "未找到 mpv"
+  command -v yt-dlp >/dev/null 2>&1 && ok "yt-dlp $(yt-dlp --version 2>/dev/null)" || bad "未找到 yt-dlp"
+  command -v ffmpeg >/dev/null 2>&1 && ok "ffmpeg" || bad "未找到 ffmpeg"
+  if command -v docker >/dev/null 2>&1; then
+    local containers
+    containers=$(docker ps --format '{{.Names}}' 2>/dev/null | grep -E '^ayaka-(redis|lrcapi)$' | paste -sd, - || true)
+    [[ "$containers" == *ayaka-redis* ]] && ok "容器: $containers" || warn "Redis 容器未运行: ${containers:-无}"
+  else
+    warn "未找到 docker（Redis/LrcApi 可选）"
+  fi
+
+  section "结果"
+  if [[ "$fail" -eq 0 ]]; then
+    echo "  doctor 通过"
+  else
+    echo "  $fail 项失败"
+    return 1
+  fi
+}
+
+cmd_control() {
+  local action="$1"
+  shift || true
+  if ! health_ok; then
+    echo "服务未运行；先执行: ayaka-music open" >&2
+    return 1
+  fi
+  case "$action" in
+    play) curl -fsS -X POST "$API/api/player/resume" >/dev/null ;;
+    pause) curl -fsS -X POST "$API/api/player/pause" >/dev/null ;;
+    toggle) curl -fsS -X POST "$API/api/player/toggle" >/dev/null ;;
+    next) curl -fsS -X POST "$API/api/player/next" >/dev/null ;;
+    prev) curl -fsS -X POST "$API/api/player/prev" >/dev/null ;;
+    stop) curl -fsS -X POST "$API/api/player/stop" >/dev/null ;;
+    volume)
+      local value="${1:-}"
+      [[ "$value" =~ ^[0-9]+$ ]] || { echo "volume 需要 0-100" >&2; return 1; }
+      curl -fsS -X POST "$API/api/player/volume" -H 'content-type: application/json' \
+        -d "{\"volume\":$value}" >/dev/null
+      ;;
+    *) echo "未知播放控制: $action" >&2; return 1 ;;
+  esac
+}
+
+cmd_lyrics() {
+  local action="${1:-status}"
+  local unit="ayaka-waylyrics.service"
+  case "$action" in
+    start|stop|restart)
+      systemctl --user "$action" "$unit"
+      ;;
+    status)
+      systemctl --user status --no-pager "$unit" || true
+      ;;
+    reload|search|passthrough|decoration)
+      if ! pgrep -x waylyrics >/dev/null 2>&1; then
+        echo "waylyrics 未运行；先执行: ayaka-music lyrics start" >&2
+        return 1
+      fi
+      case "$action" in
+        reload) local target="reload-theme"; local path="/io/github/waylyrics/Waylyrics" ;;
+        search) local target="search-lyric"; local path="/io/github/waylyrics/Waylyrics" ;;
+        passthrough) local target="switch-passthrough"; local path="/io/github/waylyrics/Waylyrics/window/1" ;;
+        decoration) local target="switch-decoration"; local path="/io/github/waylyrics/Waylyrics/window/1" ;;
+      esac
+      gdbus call -e -d io.github.waylyrics.Waylyrics -o "$path" \
+        -m org.gtk.Actions.Activate "$target" "[]" "{}"
+      ;;
+    *)
+      echo "未知桌面歌词命令: $action（start|stop|restart|status|reload|search|passthrough|decoration）" >&2
+      return 1
+      ;;
+  esac
+}
+
+cmd_rebuild() {
+  cd "$ROOT"
+  pnpm install --frozen-lockfile
+  pnpm build
+  if systemctl --user cat "$SERVICE" >/dev/null 2>&1; then
+    systemctl --user restart "$SERVICE"
+    wait_health || true
+  fi
+}
+
+cmd_dev() {
+  local was_active=0
+  if systemctl --user cat "$SERVICE" >/dev/null 2>&1 && is_active; then
+    was_active=1
+    systemctl --user stop "$SERVICE"
+  fi
+  cleanup() {
+    if [[ "$was_active" -eq 1 ]]; then
+      systemctl --user start "$SERVICE" >/dev/null 2>&1 || true
+    fi
+  }
+  trap cleanup EXIT INT TERM
+  cd "$ROOT"
+  pnpm dev
+}
+
+main() {
+  local cmd="${1:-open}"
+  case "$cmd" in
+    open) open_app ;;
+    start) systemctl --user start "$SERVICE"; wait_health || true ;;
+    stop) systemctl --user stop "$SERVICE" ;;
+    restart) systemctl --user restart "$SERVICE"; wait_health || true ;;
+    status) cmd_status ;;
+    logs) journalctl --user -u "$SERVICE" -f -n 200 ;;
+    doctor) cmd_doctor ;;
+    rebuild) cmd_rebuild ;;
+    dev) cmd_dev ;;
+    play|pause|toggle|next|prev|stop|volume) cmd_control "$cmd" "${@:2}" ;;
+    lyrics) cmd_lyrics "${@:2}" ;;
+    install)
+      shift || true
+      exec bash "$ROOT/deploy/desktop/install.sh" "$@"
+      ;;
+    uninstall)
+      exec bash "$ROOT/deploy/desktop/install.sh" --uninstall
+      ;;
+    help|-h|--help) usage ;;
+    *) usage; return 1 ;;
+  esac
+}
+
+main "$@"

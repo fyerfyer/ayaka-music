@@ -1,0 +1,25 @@
+{
+  "extends": "../tsconfig.base.json",
+  "compilerOptions": {
+    "types": [
+      "node"
+    ],
+    "paths": {
+      "@ayaka-music-pipe/agent-kit": [
+        "../packages/agent-kit/src/index.ts"
+      ],
+      "@ayaka-music-pipe/plugin-sdk": [
+        "../packages/plugin-sdk/src/index.ts"
+      ],
+      "@ayaka-music-pipe/plugin-radio-browser": [
+        "../plugins/radio-browser/src/index.ts"
+      ],
+      "@ayaka-music-pipe/plugin-rss": [
+        "../plugins/rss/src/index.ts"
+      ]
+    }
+  },
+  "include": [
+    "src"
+  ]
+}

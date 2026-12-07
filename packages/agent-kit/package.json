@@ -1,0 +1,59 @@
+{
+  "name": "@ayaka-music-pipe/agent-kit",
+  "version": "0.1.0",
+  "private": false,
+  "type": "module",
+  "description": "Framework-agnostic agent tool, approval, context and skill primitives",
+  "license": "MIT",
+  "keywords": [
+    "agent",
+    "tools",
+    "approval",
+    "context",
+    "skills",
+    "zod",
+    "ayaka-music-pipe"
+  ],
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    }
+  },
+  "files": [
+    "dist",
+    "README.md",
+    "LICENSE"
+  ],
+  "sideEffects": false,
+  "scripts": {
+    "build": "rm -rf dist && tsc -p tsconfig.build.json",
+    "typecheck": "tsc --noEmit -p tsconfig.json",
+    "test": "tsx --test \"src/**/*.test.ts\""
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/fyerfyer/ayaka-music.git",
+    "directory": "packages/agent-kit"
+  },
+  "homepage": "https://github.com/fyerfyer/ayaka-music#readme",
+  "bugs": {
+    "url": "https://github.com/fyerfyer/ayaka-music/issues"
+  },
+  "engines": {
+    "node": ">=22.12.0"
+  },
+  "publishConfig": {
+    "access": "public"
+  },
+  "dependencies": {
+    "zod": "^4.0.0"
+  },
+  "devDependencies": {
+    "@types/node": "^22.0.0",
+    "tsx": "^4.19.0",
+    "typescript": "^5.5.0"
+  }
+}

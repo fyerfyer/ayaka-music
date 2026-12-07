@@ -1,0 +1,171 @@
+diff --git a/Cargo.toml b/Cargo.toml
+index 738721f..7f4a785 100644
+--- a/Cargo.toml
++++ b/Cargo.toml
+@@ -45,7 +45,7 @@ rust_decimal_macros = "1.40.0"
+ url = "2.5.8"
+ 
+ # ui
+-gtk = { version = "0.11", package = "gtk4" }
++gtk = { version = "0.8.2", package = "gtk4" }
+ glib-macros = "0.22.6"
+ dark-light = { git = "https://github.com/frewsxcv/rust-dark-light.git", rev = "b8edef9072f7d38ae879129cde03bb1f40750c4c", features = [
+     "sync",
+@@ -111,8 +111,6 @@ default = [
+     "tray-icon",
+     "i18n",
+     "journald",
+-    "import-lyric",
+-    "export-lyric",
+     "i18n-local-lyric",
+     "multi-monitor",
+ ]
+@@ -122,14 +120,9 @@ journald = ["dep:tracing-journald"]
+ i18n-local-lyric = ["dep:sys-locale"]
+ multi-monitor = ["dep:hex-simd"]
+ 
+-# requires gtk4::FileDialog
+-import-lyric = ["gtk/v4_10"]
+-export-lyric = ["gtk/v4_10"]
+-
+ mimalloc = ["dep:mimalloc"]
+ vendored = ["dbus/vendored"]
+ offline-test = []
+-layer-shell = ["dep:gtk4-layer-shell"]
+ 
+ # reserved for backward compatiblity
+ opencc = []
+@@ -144,7 +137,6 @@ ksni = { version = "0.3.4", optional = true, features = [
+ mpris = "2.1.0"
+ 
+ [target.'cfg(target_os = "linux")'.dependencies]
+-gtk4-layer-shell = { version = "0.8.0", optional = true }
+ tracing-journald = { version = "0.3.1", optional = true }
+ 
+ [target.'cfg(target_os = "windows")'.dependencies]
+@@ -158,7 +150,7 @@ windows = { version = "0.62.1", features = [
+     "Win32_Foundation",
+     "Win32_UI_WindowsAndMessaging",
+ ] }
+-gdk4-win32 = { version = "0.11.0" }
++gdk4-win32 = { version = "0.8.2" }
+ 
+ [target.'cfg(windows)'.build-dependencies]
+ windows_exe_info = { version = "0.5.2" }
+diff --git a/src/app/search_window/mod.rs b/src/app/search_window/mod.rs
+index 049debe..e733462 100644
+--- a/src/app/search_window/mod.rs
++++ b/src/app/search_window/mod.rs
+@@ -6,7 +6,8 @@ use crate::log::{error, info};
+ use crate::lyric_providers::SongInfo;
+ use crate::utils::gettext;
+ use glib::Object;
+-use gtk::glib::{clone, IntoGStr};
++use glib_macros::clone;
++use gtk::glib::IntoGStr;
+ use gtk::prelude::*;
+ use gtk::subclass::prelude::*;
+ use gtk::{gio, glib, ColumnViewColumn, ListItem};
+diff --git a/src/app/utils.rs b/src/app/utils.rs
+index 6f57962..dc8990f 100644
+--- a/src/app/utils.rs
++++ b/src/app/utils.rs
+@@ -61,27 +61,27 @@ pub(super) fn set_click_pass_through(window: &window::Window, enabled: bool) {
+         if !window.is_decorated() {
+             // https://github.com/lianchengwu/wmplayer-lyric/blob/158d66e1800ce535414f2758c5f8290ea3e87f2d/osdlyric/osd_lyrics_lib.c#L943-L959
+             // Empty input region will imply that we don't handle any mouse event.
+-            surface.set_input_region(Some(&Region::create_rectangle(&RectangleInt::new(
++            surface.set_input_region(&Region::create_rectangle(&RectangleInt::new(
+                 0, 0, 1, 1,
+-            ))));
++            )));
+         } else {
+             let headerbar = &window.imp().headerbar;
+             let allocation = headerbar.allocation();
+ 
+-            surface.set_input_region(Some(&Region::create_rectangle(&RectangleInt::new(
++            surface.set_input_region(&Region::create_rectangle(&RectangleInt::new(
+                 allocation.x(),
+                 allocation.y(),
+                 allocation.width(),
+                 allocation.height(),
+-            ))));
++            )));
+         }
+     } else {
+-        surface.set_input_region(Some(&Region::create_rectangle(&RectangleInt::new(
++        surface.set_input_region(&Region::create_rectangle(&RectangleInt::new(
+             0,
+             0,
+             i32::MAX,
+             i32::MAX,
+-        ))));
++        )));
+     }
+ }
+ 
+diff --git a/src/main.rs b/src/main.rs
+index 3cff273..f361bf9 100644
+--- a/src/main.rs
++++ b/src/main.rs
+@@ -1,8 +1,7 @@
+ use std::fs;
+-use std::ops::ControlFlow;
+ use std::path::PathBuf;
+ 
+-use gtk::gio::{DBusSignalFlags, DBusSignalRef};
++use gtk::gio::DBusSignalFlags;
+ use gtk::glib::{OptionArg, OptionFlags};
+ use gtk::prelude::*;
+ use gtk::{glib, Application};
+@@ -97,7 +96,7 @@ fn main() -> Result<glib::ExitCode> {
+         if let Ok(Some(path)) = option.lookup::<PathBuf>("config-path") {
+             _ = CUSTOM_CONFIG_PATH.set(path);
+         }
+-        ControlFlow::Continue(())
++        -1 // 继续启动（gio 0.19 句柄选项返回 i32，-1 表示无异常）
+     });
+     app.add_main_option(
+         "config-path",
+@@ -128,19 +127,15 @@ fn main() -> Result<glib::ExitCode> {
+             error!("D-Bus signal initialization failed");
+             return;
+         };
+-        glib_spawn!(async move {
+-            std::mem::forget(conn.subscribe_to_signal(
+-                None,
+-                Some("io.github.waylyrics.Waylyrics"),
+-                None,
+-                Some("/io/github/waylyrics/Waylyrics"),
+-                None,
+-                DBusSignalFlags::NONE,
+-                |DBusSignalRef {
+-                     signal_name,
+-                     parameters,
+-                     ..
+-                 }| {
++        std::mem::forget(conn.signal_subscribe(
++            None,
++            Some("io.github.waylyrics.Waylyrics"),
++            None,
++            Some("/io/github/waylyrics/Waylyrics"),
++            None,
++            DBusSignalFlags::NONE,
++            move |_conn, _sender_name, _object_path, _interface_name, signal_name, parameters| {
++                {
+                     let Some(sender) = UI_ACTION.get() else {
+                         return;
+                     };
+@@ -164,9 +159,9 @@ fn main() -> Result<glib::ExitCode> {
+                         "LoadLyricCache" => {}
+                         _ => warn!("unknown signal: {signal_name}"),
+                     }
+-                },
+-            ));
+-        });
++                }
++            },
++        ));
+     });
+ 
+     Ok(app.run())

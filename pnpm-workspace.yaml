@@ -1,0 +1,9 @@
+packages:
+  - packages/*
+  - plugins/*
+  - server
+  - web
+
+# better-sqlite3 是原生模块，需运行 install 脚本（prebuild-install 下载或本地编译绑定）
+onlyBuiltDependencies:
+  - better-sqlite3

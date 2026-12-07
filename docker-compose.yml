@@ -1,0 +1,18 @@
+services:
+  redis:
+    image: redis:7.4-alpine
+    container_name: ayaka-redis
+    command: ["redis-server", "--save", "", "--appendonly", "no", "--bind", "0.0.0.0"]
+    ports:
+      - "127.0.0.1:6379:6379"
+    restart: unless-stopped
+
+  # 多源歌词聚合：只给本机歌词服务用，不参与播放/下载。
+  lrcapi:
+    image: hisatri/lrcapi:1.5.2@sha256:2c86511858f0fb7106f739437d404d9f061f1d6d79702b89500e7ff079ab0125
+    container_name: ayaka-lrcapi
+    ports:
+      - "127.0.0.1:28883:28883"
+    environment:
+      - API_AUTH=${AYAKA_LRCAPI_AUTH:-}
+    restart: unless-stopped

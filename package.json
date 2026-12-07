@@ -1,0 +1,30 @@
+{
+  "name": "ayaka-music-pipe",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "license": "AGPL-3.0-only",
+  "description": "Linux 音乐聚合应用：多渠道统一搜索 / 播放 / 歌单 / 下载 / 歌词",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/fyerfyer/ayaka-music.git"
+  },
+  "homepage": "https://github.com/fyerfyer/ayaka-music",
+  "bugs": {
+    "url": "https://github.com/fyerfyer/ayaka-music/issues"
+  },
+  "author": "Ayaka",
+  "engines": {
+    "node": ">=22.12"
+  },
+  "packageManager": "pnpm@10.26.1",
+  "scripts": {
+    "dev": "pnpm --filter @ayaka-music-pipe/server dev",
+    "build": "pnpm -r build",
+    "start": "pnpm --filter @ayaka-music-pipe/server start",
+    "typecheck": "pnpm -r typecheck",
+    "test": "pnpm -r test",
+    "eval": "pnpm --filter @ayaka-music-pipe/server eval",
+    "eval:live": "pnpm --filter @ayaka-music-pipe/server eval:live"
+  }
+}

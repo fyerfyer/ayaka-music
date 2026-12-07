@@ -1,0 +1,15 @@
+[Unit]
+Description=Ayaka Music Pipe desktop lyrics (Waylyrics passive mode)
+Documentation=https://github.com/waylyrics/waylyrics
+PartOf=graphical-session.target
+After=graphical-session.target
+
+[Service]
+Type=simple
+ExecStart=%h/.local/bin/waylyrics
+Restart=on-failure
+RestartSec=2
+# Waylyrics 只需要用户会话 D-Bus；由 graphical-session 继承。
+
+[Install]
+WantedBy=graphical-session.target

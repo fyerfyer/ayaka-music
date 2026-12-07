@@ -1,0 +1,2 @@
+DROP INDEX IF EXISTS idx_subscription_updates_subscription_duplicate;
+DROP INDEX IF EXISTS idx_subscription_updates_duplicate;

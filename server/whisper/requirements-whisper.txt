@@ -1,0 +1,21 @@
+# Optional lyric-alignment sidecar (server/whisper).
+#
+# Install into the interpreter used by `lyrics.align.python` (or the default
+# `python3`):
+#   python3 -m pip install -r server/whisper/requirements-whisper.txt
+#
+# Pin versions known to work with the current align_core.py. Upgrading may
+# change model download/API behaviour; run a real alignment before shipping.
+faster-whisper==1.2.1
+lyric-align==0.4.2
+
+# Optional: vocal separation before alignment (better timing on dense mixes).
+# `lyrics.align.separate: auto` uses Demucs when it is importable.
+# demucs==4.1.0
+
+# Optional GPU runtime (CUDA 12). CTranslate2 does not bundle CUDA and does not
+# discover pip-installed NVIDIA libraries automatically; the server sidecar adds
+# their lib directories to LD_LIBRARY_PATH when present.
+# Check the CUDA major version required by your torch/CTranslate2 build first.
+# nvidia-cublas-cu12
+# nvidia-cudnn-cu12

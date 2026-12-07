@@ -1,0 +1,922 @@
+# 设置页目录（只描述展示与布局，不参与运行时校验）。
+#
+# - fields 的 key 就是 config/ayaka.yaml 的点路径，例如 downloads.dir。
+# - 类型、默认值、校验范围以 server/src/config/schema.ts 为准；这里只补充控件与 UX 约束。
+# - 未出现在本文件的配置项视为「仅 YAML 可配」，不会从设置页/REST 暴露。
+# - 修改本文件后重启服务生效（设置页保存仍即时写入 config/ayaka.yaml）。
+
+version: 1
+
+groups:
+  - id: downloads
+    label: 下载
+    description: 下载目录、命名模板、音频格式与并发
+    icon: download
+    sections:
+      - id: storage
+        title: 存储与命名
+        description: 下载文件落盘位置与目录结构
+        fields: [downloads.dir, downloads.template]
+        note: "模板变量：{platform} / {artist} / {title}；扩展名由「音频格式」自动补全。"
+      - id: transcode
+        title: 转码与并发
+        description: yt-dlp / ffmpeg 的目标格式与同时下载数量
+        fields: [downloads.format, downloads.quality, downloads.concurrency]
+
+  - id: local
+    label: 本地音乐
+    description: 原地扫描本地目录，不复制文件；下载目录由「音乐库 → 已下载」单独管理
+    icon: folder
+    sections:
+      - id: roots
+        title: 音乐目录
+        description: 每行一个目录；支持 ~ 和相对配置文件目录的路径
+        fields: [local.dirs]
+        note: "扫描是手动的：在「音乐库 → 本地音乐」点扫描。命中 downloads 表相同 realpath 的文件会自动跳过，避免重复。"
+      - id: lyrics-batch
+        title: 批量歌词
+        description: 一键匹配本地/已下载曲目歌词时的并发数
+        fields: [local.lyrics_batch.concurrency, local.lyrics_batch.cross_source]
+
+  - id: ai
+    label: AI 服务
+    description: OpenAI 兼容端点，供 Agent、翻译与歌词识别使用
+    icon: sparkles
+    sections:
+      - id: endpoint
+        title: 模型端点
+        description: Agent、歌词翻译、识图都走这一套 OpenAI 兼容配置
+        fields: [ai.base_url, ai.model, ai.api_key]
+        note: "API Key 只写入本机 config/ayaka.yaml，设置页不会回显；测试连接会先保存当前脏字段。"
+
+  - id: agent
+    label: Agent
+    description: 工具、上下文预算、外部元数据与偏好
+    icon: robot
+    sections:
+      - id: external
+        title: 联网与外部数据
+        description: Web 搜索、ListenBrainz 相似艺人与外部元数据查询
+        fields: [agent.websearch.provider, agent.websearch.api_key]
+      - id: runtime
+        title: 运行与上下文
+        description: Agent 循环步数与上下文压缩预算
+        fields: [agent.max_steps, agent.context.budget_tokens, agent.context.window_tokens]
+      - id: preferences
+        title: 行为偏好
+        description: 写操作审批、外部元数据查询、术曲翻唱偏好与品味档案
+        fields:
+          - agent.require_approval
+          - agent.knowledge.external
+          - agent.preferences.vocaloid_cover_only
+          - agent.taste.exploration_ratio
+          - agent.taste.max_per_artist
+          - agent.taste.feedback_enabled
+        note: "品味档案在 config/taste/profile.md、artists.md、scenes.md；内置模板在 assets/taste/，config/taste 同名文件优先。声线备注可放 voices.md。"
+
+  - id: search
+    label: 搜索
+    description: 聚合排序、版本过滤与 Jev 语义裁判
+    icon: search
+    sections:
+      - id: aggregate
+        title: 聚合搜索
+        description: 多源 fan-out 的总 deadline 与版本噪音规则
+        fields: [search.deadline_ms, search.filter_versions, search.result_cache_ttl_ms]
+      - id: judge
+        title: 语义裁判
+        description: Jev 判断听书/广播剧等 spoken-word 噪音
+        fields: [search.judge.mode, search.judge.base_url, search.judge.api_key, search.judge.max_items, search.judge.budget_ms, search.judge.web_budget_ms, search.judge.podcast]
+      - id: version-filter
+        title: 版本裁判
+        description: 规则层保留后的 Top N 再做一次版本语义判定
+        fields: [search.version_filter.mode, search.version_filter.max_items, search.version_filter.budget_ms, search.version_filter.web_budget_ms]
+
+  - id: subscriptions
+    label: 订阅
+    description: 插件声明的频道/歌手/UP 主订阅轮询与更新提醒
+    icon: plug
+    sections:
+      - id: polling
+        title: 轮询
+        description: 服务端定时拉取订阅更新；首次订阅只记录最新内容，不产生未读洪水
+        fields:
+          - subscriptions.enabled
+          - subscriptions.poll_interval_min
+          - subscriptions.bootstrap_limit
+          - subscriptions.fetch_limit
+          - subscriptions.retention_days
+        note: "多来源按人物组聚合；跨源去重只在同一人物组内做，标题+时长为最佳努力匹配。"
+      - id: discovery
+        title: 频道发现预算
+        description: 控制发现请求的查询数、预览数与 LLM 语义排序预算，避免平台风控
+        fields:
+          - subscriptions.discovery.max_queries
+          - subscriptions.discovery.max_aliases
+          - subscriptions.discovery.max_keywords
+          - subscriptions.discovery.max_tags
+          - subscriptions.discovery.max_previews
+          - subscriptions.discovery.request_gap_ms
+          - subscriptions.discovery.deadline_ms
+      - id: discovery-llm
+        title: 频道发现 LLM
+        description: 用主 LLM 或本机 llama.cpp 做 query 规划与 listwise 排序；失败时回退规则召回
+        fields:
+          - subscriptions.discovery.llm.enabled
+          - subscriptions.discovery.llm.base_url
+          - subscriptions.discovery.llm.api_key
+          - subscriptions.discovery.llm.model
+          - subscriptions.discovery.llm.planner_timeout_ms
+          - subscriptions.discovery.llm.ranker_timeout_ms
+          - subscriptions.discovery.llm.max_candidates
+          - subscriptions.discovery.llm.cache_ttl_ms
+
+  - id: lyrics
+    label: 歌词
+    description: 歌词源、封面补全、匹配防误伤与时间轴对齐
+    icon: microphone
+    panel: lyrics
+    sections:
+      - id: sources
+        title: 歌词源
+        description: LrcApi 是外部多源主源；LRCLIB 与跨源搜词兜底
+        fields:
+          - lyrics.lrcapi.enabled
+          - lyrics.lrcapi.base_url
+          - lyrics.lrcapi.auth
+          - lyrics.lrcapi.timeout_ms
+          - lyrics.lrclib.enabled
+          - lyrics.lrclib.base_url
+          - lyrics.lrclib.timeout_ms
+          - lyrics.cross_source.enabled
+          - lyrics.cover.enrich
+      - id: match
+        title: 匹配与防误伤
+        description: LLM 只产出一份平台无关身份；所有歌词源候选统一 LLM 排序
+        fields:
+          - lyrics.match.identity
+          - lyrics.match.llm_timeout_ms
+          - lyrics.match.negative_ttl_hours
+          - lyrics.match.max_candidates
+          - lyrics.match.budget_ms
+          - lyrics.match.llm_rank_budget_ms
+        note: "identity=llm 时 LLM 提取原曲名/原唱/别名，失败本次不跑外部源；候选统一交给 LLM 排序，失败不自动选择、保留现有歌词。长尾译名可在正在播放页手动搜索原曲或网页搜索。"
+      - id: translate
+        title: AI 翻译
+        description: 整首歌逐行翻译为简体中文；快速模式约 3–6 秒，高质量模式约 20–50 秒
+        fields:
+          - lyrics.translate.mode
+          - lyrics.translate.model
+          - lyrics.translate.temperature
+          - lyrics.translate.max_lines_per_request
+          - lyrics.translate.concurrency
+      - id: align
+        title: 自动对齐
+        description: Whisper 按实际音频重对齐歌词时间轴
+        fields:
+          - lyrics.align.enabled
+          - lyrics.align.model
+          - lyrics.align.device
+          - lyrics.align.compute_type
+          - lyrics.align.language
+          - lyrics.align.beam_size
+          - lyrics.align.separate
+          - lyrics.align.demucs_model
+          - lyrics.align.vad
+
+  - id: audio
+    label: 音频
+    description: 本地曲风画像与 BPM/embedding 分析
+    icon: wave-sine
+    panel: audio
+    sections:
+      - id: analysis
+        title: 本地音频画像
+        description: BPM / danceability / Discogs 风格标签 / embedding
+        fields: [audio.analysis.enabled]
+
+  - id: desktop
+    label: 桌面歌词
+    description: waylyrics 被动推送与显示模式
+    icon: desktop
+    panel: desktop
+    sections:
+      - id: waylyrics
+        title: waylyrics 被动模式
+        description: 服务端主动推送当前歌词行，不依赖 MPRIS 轮询
+        fields:
+          - desktop_lyrics.enabled
+          - desktop_lyrics.mode
+          - desktop_lyrics.base_theme
+          - desktop_lyrics.font_size
+          - desktop_lyrics.secondary_font_size
+          - desktop_lyrics.heartbeat_ms
+
+  - id: sources
+    label: 音源与插件
+    description: 内置/配置包/用户插件与 LrcApi 状态
+    icon: plug
+    panel: sources
+    sections: []
+
+  - id: system
+    label: 系统
+    description: 日志、配置文件与服务信息
+    icon: server
+    panel: system
+    sections: []
+
+fields:
+  downloads.dir:
+    label: 下载目录
+    description: 下载文件的根目录；支持 ~ 和相对配置文件的路径
+    control: path
+    placeholder: ~/Music/ayaka
+
+  downloads.template:
+    label: 命名模板
+    description: 可用变量：{platform} / {artist} / {title}；扩展名由格式自动补
+    control: text
+    placeholder: "{platform}/{artist}/{title}"
+
+  downloads.format:
+    label: 音频格式
+    description: yt-dlp 转码目标；格式不可用时 ffmpeg 会报错
+    control: select
+    options:
+      - { value: mp3, label: MP3, description: 兼容性最好 }
+      - { value: m4a, label: M4A / AAC, description: 苹果生态友好 }
+      - { value: flac, label: FLAC, description: 无损 }
+      - { value: opus, label: Opus, description: 高压缩率 }
+      - { value: wav, label: WAV, description: 无压缩 }
+      - { value: aac, label: AAC }
+      - { value: alac, label: ALAC }
+      - { value: vorbis, label: Vorbis }
+
+  downloads.quality:
+    label: 音质
+    description: 传给 yt-dlp --audio-quality；320K 适合 MP3
+    control: select
+    options:
+      - { value: 320K, label: 320K, description: MP3 高码率 / 常用选择 }
+      - { value: 256K, label: 256K }
+      - { value: 192K, label: 192K }
+      - { value: 128K, label: 128K }
+      - { value: V0, label: V0, description: 高质量 VBR }
+      - { value: "0", label: 0（最佳）, description: yt-dlp 质量档位 }
+      - { value: "5", label: 5（中等） }
+      - { value: "9", label: 9（最差） }
+
+  downloads.concurrency:
+    label: 并发下载数
+    description: 同时进行的下载任务数
+    control: number
+    unit: 个
+    min: 1
+    max: 16
+
+  local.dirs:
+    label: 本地音乐目录
+    description: 原地索引这些目录里的音频文件；每行一个路径，支持 ~
+    control: tags
+    placeholder: ~/Music
+
+  local.lyrics_batch.concurrency:
+    label: 批量匹配并发
+    description: 同时请求歌词源的曲目数；LRCLIB/LrcApi 建议 2-4
+    control: number
+    unit: 个
+    min: 1
+    max: 8
+
+  local.lyrics_batch.cross_source:
+    label: 批量允许跨源搜词
+    description: 默认关（防风控）；开启后批量任务强制串行，译名/翻唱歌曲覆盖更全但会明显变慢
+    control: switch
+
+  ai.base_url:
+    label: Base URL
+    description: OpenAI 兼容端点；不带 /v1 也能自动补全
+    control: text
+    placeholder: https://api.deepseek.com/v1
+    presets:
+      - { label: DeepSeek, value: https://api.deepseek.com/v1 }
+      - { label: Kimi, value: https://api.moonshot.cn/v1 }
+      - { label: Ollama, value: http://127.0.0.1:11434/v1 }
+
+  ai.model:
+    label: 模型
+    description: 服务商提供的模型 ID
+    control: text
+    placeholder: deepseek-v4-pro
+
+  ai.api_key:
+    label: API Key
+    description: 只写入本地 config/ayaka.yaml；不会回显
+    control: password
+    placeholder: sk-…
+    secret: true
+    test: ai
+
+  agent.websearch.provider:
+    label: Web 搜索 provider
+    description: Agent 联网搜索使用；目前支持 Tavily
+    control: select
+    options:
+      - { value: tavily, label: Tavily }
+
+  agent.websearch.api_key:
+    label: Web 搜索 API Key
+    description: Tavily 免费额度 1000 次/月；只写本地 YAML
+    control: password
+    placeholder: tvly-…
+    secret: true
+    test: websearch
+
+  agent.max_steps:
+    label: 单轮步数上限
+    description: Agent 循环防失控
+    control: number
+    unit: 步
+    min: 1
+    max: 50
+
+  agent.context.budget_tokens:
+    label: 上下文预算（token）
+    description: 0 = 自动；按上一轮 provider 实际 input token 反馈压缩
+    control: number
+    placeholder: "0"
+    zero_or_range: { min: 2000, max: 200000 }
+
+  agent.context.window_tokens:
+    label: 模型上下文窗口（token）
+    description: 0 = 自动读取 provider /models；不暴露时填模型文档值
+    control: number
+    placeholder: "0"
+    zero_or_range: { min: 2000, max: 2000000 }
+
+  agent.require_approval:
+    label: 写操作需确认
+    description: 建歌单 / 入队 / 下载等写工具先经审批卡确认再执行
+    control: switch
+
+  agent.knowledge.external:
+    label: 启用外部元数据查询
+    description: 允许 external_search / listenbrainz_similar 查询 AniList/AnisongDB/LLWiki/MusicBrainz/ListenBrainz 等
+    control: switch
+
+  agent.preferences.vocaloid_cover_only:
+    label: 术曲只推荐人声翻唱
+    description: 术曲/ボカロ 优先歌ってみた/翻唱，原曲仅作识别
+    control: switch
+
+  agent.taste.exploration_ratio:
+    label: 探索位比例
+    description: 0–1；发现型推荐里保留给未听过新艺人的比例
+    control: number
+    min: 0
+    max: 1
+
+  agent.taste.max_per_artist:
+    label: 单艺人上限
+    description: 同一批推荐里同一位艺人最多几首
+    control: number
+    unit: 首
+    min: 1
+    max: 10
+
+  agent.taste.feedback_enabled:
+    label: 启用反馈采集
+    description: 记录播放/完播/跳过与显式点赞/踩，用于自动画像
+    control: switch
+
+  search.deadline_ms:
+    label: 搜索总 deadline
+    description: 到点返回已完成源；未完成源标记 timeout
+    control: number
+    unit: ms
+    min: 500
+    max: 60000
+
+  search.filter_versions:
+    label: 隐藏伴奏/纯音乐/器乐改编
+    description: 查询明确写「伴奏/纯音乐/钢琴版」时自动放行
+    control: switch
+
+  search.result_cache_ttl_ms:
+    label: 聚合结果缓存
+    description: 相同查询/页/渠道/排序在 TTL 内直接复用裁判后的结果；0 = 关闭
+    control: number
+    unit: ms
+    min: 0
+    max: 3600000
+
+  search.judge.mode:
+    label: 语义噪音裁判（Jev）
+    description: 听书/广播剧等 spoken-word 噪音过滤
+    control: segmented
+    options:
+      - { value: "off", label: 关闭 }
+      - { value: budget, label: 预算内（推荐）, description: 到点返回已完成块 }
+      - { value: sync, label: 同步等待 }
+
+  search.judge.base_url:
+    label: Jev 端点
+    description: OpenAI 兼容的判定端点；留空时 Jev 裁判关闭，不内置厂商地址
+    control: text
+    placeholder: https://example.com/v1/evaluate
+
+  search.judge.api_key:
+    label: Jev API Key
+    description: 未配置时裁判自动关闭，回退纯规则
+    control: password
+    placeholder: …
+    secret: true
+    test: jev
+
+  search.judge.max_items:
+    label: 裁判条数上限
+    description: 只判 head 前 N 条
+    control: number
+    unit: 条
+    min: 1
+    max: 50
+
+  search.judge.budget_ms:
+    label: 裁判预算
+    description: budget 模式下到点返回已完成块；Agent/非 Web 场景使用
+    control: number
+    unit: ms
+    min: 100
+    max: 60000
+
+  search.judge.web_budget_ms:
+    label: Web 裁判预算
+    description: 网页搜索使用更短预算，与版本裁判并行；到点返回已完成块
+    control: number
+    unit: ms
+    min: 100
+    max: 60000
+
+  search.judge.podcast:
+    label: 播客结果跑噪音裁判
+    description: 关闭时播客搜索跳过 spoken-word 语义判定，只保留规则/分类过滤
+    control: switch
+
+  search.version_filter.mode:
+    label: 版本语义过滤（Jev 第二道）
+    description: 规则层保留后的 Top N 再判一次
+    control: segmented
+    options:
+      - { value: "off", label: 关闭 }
+      - { value: budget, label: 预算内（推荐）, description: 到点返回已完成块 }
+      - { value: sync, label: 同步等待 }
+
+  search.version_filter.max_items:
+    label: 版本判定条数
+    description: 只判规则保留后的 Top N
+    control: number
+    unit: 条
+    min: 1
+    max: 50
+
+  search.version_filter.budget_ms:
+    label: 版本判定预算
+    description: budget 模式下到点返回已完成块；Agent/非 Web 场景使用
+    control: number
+    unit: ms
+    min: 100
+    max: 60000
+
+  search.version_filter.web_budget_ms:
+    label: Web 版本判定预算
+    description: 网页搜索的版本裁判预算，与噪音裁判并行
+    control: number
+    unit: ms
+    min: 100
+    max: 60000
+
+  lyrics.lrcapi.enabled:
+    label: 启用 LrcApi
+    description: 自托管多源歌词服务
+    control: switch
+
+  lyrics.lrcapi.base_url:
+    label: LrcApi 地址
+    description: docker compose 默认 http://127.0.0.1:28883
+    control: text
+    placeholder: http://127.0.0.1:28883
+    test: lrcapi
+
+  lyrics.lrcapi.auth:
+    label: LrcApi 认证
+    description: 对应容器 API_AUTH；留空 = 无鉴权
+    control: password
+    placeholder: 可选
+    secret: true
+
+  lyrics.lrcapi.timeout_ms:
+    label: LrcApi 超时
+    description: 每次歌词搜索的请求超时
+    control: number
+    unit: ms
+    min: 500
+    max: 60000
+
+  lyrics.lrclib.enabled:
+    label: 启用 LRCLIB
+    description: 公开同步歌词库；西方曲目覆盖较好
+    control: switch
+
+  lyrics.lrclib.base_url:
+    label: LRCLIB 地址
+    description: 官方 https://lrclib.net；也可指向自建实例
+    control: text
+    placeholder: https://lrclib.net
+    test: lrclib
+
+  lyrics.lrclib.timeout_ms:
+    label: LRCLIB 超时
+    description: 单次请求超时
+    control: number
+    unit: ms
+    min: 500
+    max: 60000
+
+  lyrics.cross_source.enabled:
+    label: 启用跨源搜词
+    description: 当前音源无词时，用标题/艺术家去其它插件搜同曲歌词
+    control: switch
+
+  lyrics.cover.enrich:
+    label: 缺失封面自动补全
+    description: 按平台精确接口拉封面并写回曲目库；不覆盖已有封面
+    control: switch
+
+  lyrics.match.identity:
+    label: 身份抽取
+    description: llm = 所有曲目用 LLM 提取原曲名/原唱/别名；tags = 全局关闭 LLM，只信干净元数据与 tags
+    control: segmented
+    options:
+      - { value: llm, label: LLM（推荐） }
+      - { value: tags, label: 仅 tags }
+
+  lyrics.match.llm_timeout_ms:
+    label: 身份抽取超时
+    description: 失败/超时本次不跑外部歌词源；不再回退规则猜歌名
+    control: number
+    unit: ms
+    min: 1000
+    max: 60000
+
+  lyrics.match.negative_ttl_hours:
+    label: 无歌词重试间隔
+    description: 负缓存过期后自动再试；0 = 不自动重试
+    control: number
+    unit: 小时
+    min: 0
+    max: 8760
+
+  lyrics.translate.mode:
+    label: 翻译模式
+    description: 快速 = 关闭思考，典型 3–6 秒；高质量 = 开启思考，译文更稳但 20–50 秒
+    control: segmented
+    options:
+      - { value: fast, label: 快速 }
+      - { value: quality, label: 高质量 }
+
+  lyrics.translate.model:
+    label: 翻译模型
+    description: 留空复用 ai.model；可填服务商提供的更强模型 ID
+    control: text
+    placeholder: 留空 = 复用 ai.model
+
+  lyrics.translate.temperature:
+    label: 翻译温度
+    description: 越低越稳定；歌词翻译建议 0.2–0.4
+    control: number
+    min: 0
+    max: 1
+
+  lyrics.translate.max_lines_per_request:
+    label: 单次翻译行数
+    description: 默认 50；超长歌词按块并行，太小会增加请求数、太大单次等待更久
+    control: number
+    unit: 行
+    min: 10
+    max: 200
+
+  lyrics.translate.concurrency:
+    label: 翻译并发
+    description: 同时翻译的块数；服务商限流时调低
+    control: number
+    unit: 块
+    min: 1
+    max: 4
+
+  lyrics.match.max_candidates:
+    label: LLM 排序候选数
+    description: 去重后按 provider 轮转送入 LLM 的候选上限；同时限制加载歌词的条数
+    control: number
+    unit: 条
+    min: 1
+    max: 16
+
+  lyrics.match.budget_ms:
+    label: 外部源预算
+    description: LrcApi/LRCLIB/跨源搜词 fan-out 的总预算；到点停止等待
+    control: number
+    unit: ms
+    min: 100
+    max: 60000
+
+  lyrics.match.llm_rank_budget_ms:
+    label: LLM 排序预算
+    description: 统一候选排序超时；失败/超时本次不自动选择，保留现有歌词
+    control: number
+    unit: ms
+    min: 500
+    max: 30000
+
+  lyrics.align.enabled:
+    label: 启用歌词自动对齐（Whisper）
+    description: 用实际音频重新对齐时间轴；需要本机 faster-whisper
+    control: switch
+
+  lyrics.align.model:
+    label: Whisper 模型
+    description: medium + beam 1 实测又快又稳
+    control: select
+    options:
+      - { value: tiny, label: tiny, description: 最快，精度最低 }
+      - { value: base, label: base }
+      - { value: small, label: small }
+      - { value: medium, label: medium, description: 实测速度/质量平衡最好 }
+      - { value: large-v3, label: large-v3, description: 更吃显存 }
+      - { value: large-v3-turbo, label: large-v3-turbo }
+
+  lyrics.align.device:
+    label: 运行设备
+    description: 自动 = 有 NVIDIA 显卡走 GPU
+    control: select
+    options:
+      - { value: auto, label: 自动, description: 有 CUDA 就用 GPU }
+      - { value: cpu, label: CPU }
+      - { value: cuda, label: GPU（CUDA） }
+
+  lyrics.align.compute_type:
+    label: Compute type
+    description: Pascal（GTX 10 系）只支持 int8/float32
+    control: select
+    options:
+      - { value: auto, label: 自动 }
+      - { value: int8, label: int8, description: Pascal 显卡推荐 }
+      - { value: int8_float32, label: int8_float32 }
+      - { value: float32, label: float32, description: 精度最高、更慢 }
+
+  lyrics.align.language:
+    label: 歌词语言
+    description: auto = 有假名判日语，其余交给 ASR
+    control: select
+    options:
+      - { value: auto, label: 自动 }
+      - { value: ja, label: 日语 }
+      - { value: zh, label: 中文 }
+      - { value: en, label: 英语 }
+
+  lyrics.align.beam_size:
+    label: Beam size
+    description: 1 = 快且实测匹配更好；5 = 更慢的高质量解码
+    control: number
+    min: 1
+    max: 10
+
+  lyrics.align.separate:
+    label: 人声分离
+    description: Demucs 显著提升对齐质量
+    control: select
+    options:
+      - { value: auto, label: 自动（推荐）, description: 装了 Demucs 就用 }
+      - { value: always, label: 强制, description: 缺 Demucs 直接报错 }
+      - { value: "off", label: 关闭 }
+
+  lyrics.align.demucs_model:
+    label: Demucs 模型
+    description: 默认 htdemucs；6s 为六轨分离
+    control: select
+    options:
+      - { value: htdemucs, label: htdemucs }
+      - { value: htdemucs_ft, label: htdemucs_ft, description: 微调版，更慢 }
+      - { value: htdemucs_6s, label: htdemucs_6s, description: 六轨分离 }
+      - { value: mdx_extra, label: mdx_extra }
+      - { value: mdx_extra_q, label: mdx_extra_q }
+
+  lyrics.align.vad:
+    label: VAD 过滤
+    description: 歌曲默认关；Silero VAD 会把整首人声当静音过滤掉
+    control: switch
+
+  audio.analysis.enabled:
+    label: 启用本地音频画像
+    description: Essentia + Discogs-EffNet：BPM、danceability、400 风格标签、1280 维 embedding
+    control: switch
+
+  desktop_lyrics.enabled:
+    label: 启用桌面歌词推送
+    description: 经进程内 D-Bus 推给 waylyrics（被动模式）
+    control: switch
+
+  desktop_lyrics.mode:
+    label: 显示模式
+    description: 原文 + 译文、仅原文，或仅译文
+    control: segmented
+    options:
+      - { value: bilingual, label: 原文 + 译文 }
+      - { value: original, label: 仅原文 }
+      - { value: translation, label: 仅译文 }
+
+  desktop_lyrics.base_theme:
+    label: Waylyrics 基础主题
+    description: 原样保留该主题的颜色/背景/间距，只叠加字号覆盖
+    control: select
+    options:
+      - { value: default-dark, label: Default Dark }
+      - { value: default, label: Default Light }
+      - { value: waylyrics-minimal-theme, label: Minimal }
+      - { value: trans, label: Trans }
+      - { value: ocean, label: Ocean }
+      - { value: full-box-dark, label: Full Box Dark }
+      - { value: no-background, label: No Background }
+
+  desktop_lyrics.font_size:
+    label: 主行字号
+    description: 当前歌词行的字号（px）
+    control: number
+    unit: px
+    min: 18
+    max: 72
+
+  desktop_lyrics.secondary_font_size:
+    label: 译文/罗马音字号
+    description: 0 = 自动取主字号的 0.7 倍
+    control: number
+    unit: px
+    min: 0
+    max: 72
+
+  desktop_lyrics.heartbeat_ms:
+    label: 回退探测间隔
+    description: D-Bus name owner 不可用时的低频探测；0 = 关闭
+    control: number
+    unit: ms
+    min: 0
+    max: 3600000
+
+  subscriptions.enabled:
+    label: 启用订阅轮询
+    description: 关闭后不自动检查，但手动检查与已有更新仍可用
+    control: switch
+
+  subscriptions.poll_interval_min:
+    label: 轮询间隔
+    description: 服务端检查订阅更新的间隔；多数平台有风控，不建议小于 15 分钟
+    control: number
+    unit: 分钟
+    min: 5
+    max: 1440
+
+  subscriptions.bootstrap_limit:
+    label: 首次拉取条数
+    description: 新订阅第一次拉取的节目/视频数；这些历史内容标记为已读
+    control: number
+    unit: 条
+    min: 1
+    max: 100
+
+  subscriptions.fetch_limit:
+    label: 单次检查条数
+    description: 每次轮询最多拉取多少条最新内容
+    control: number
+    unit: 条
+    min: 1
+    max: 200
+
+  subscriptions.retention_days:
+    label: 更新保留天数
+    description: 超过天数的已读更新会清理；未读不清理
+    control: number
+    unit: 天
+    min: 1
+    max: 3650
+
+  subscriptions.discovery.max_queries:
+    label: 精确名字查询上限
+    description: 一次发现最多搜索多少个名字（含纠错后的名字）
+    control: number
+    unit: 个
+    min: 1
+    max: 32
+
+  subscriptions.discovery.max_aliases:
+    label: 别名查询上限
+    description: 从品味档案别名触发的额外搜索上限
+    control: number
+    unit: 个
+    min: 0
+    max: 32
+
+  subscriptions.discovery.max_keywords:
+    label: 频道关键词上限
+    description: 直接搜索歌ってみた/歌枠/Vtuber 等频道关键词的数量
+    control: number
+    unit: 个
+    min: 0
+    max: 16
+
+  subscriptions.discovery.max_tags:
+    label: 类别标签上限
+    description: 同类探索使用的类别标签数量（平台关键词兜底）
+    control: number
+    unit: 个
+    min: 0
+    max: 8
+
+  subscriptions.discovery.max_previews:
+    label: 预览候选上限
+    description: 实际拉取最新内容做音乐占比判断的候选数
+    control: number
+    unit: 个
+    min: 0
+    max: 24
+
+  subscriptions.discovery.request_gap_ms:
+    label: 发现请求间隔
+    description: 搜索/预览之间的串行间隔，降低平台风控
+    control: number
+    unit: ms
+    min: 0
+    max: 10000
+
+  subscriptions.discovery.deadline_ms:
+    label: 发现总 deadline
+    description: 到点停止新请求，返回已完成候选
+    control: number
+    unit: ms
+    min: 1000
+    max: 120000
+
+  subscriptions.discovery.llm.enabled:
+    label: 启用 LLM 发现排序
+    description: 关闭后回退到名字/单集证据/最近更新的规则排序
+    control: switch
+
+  subscriptions.discovery.llm.base_url:
+    label: LLM 端点
+    description: 空 = 复用 ai.base_url；可填本机 llama.cpp 的 OpenAI 兼容端点
+    control: text
+    placeholder: http://127.0.0.1:8080/v1
+
+  subscriptions.discovery.llm.api_key:
+    label: LLM API Key
+    description: 空 = 复用 ai.api_key；本地 llama.cpp 通常可填任意非空值
+    control: password
+    placeholder: …
+    secret: true
+
+  subscriptions.discovery.llm.model:
+    label: LLM 模型
+    description: 空 = 复用 ai.model；llama.cpp 填服务端加载的模型名
+    control: text
+    placeholder: 例：Qwen3-4B
+
+  subscriptions.discovery.llm.planner_timeout_ms:
+    label: Query 规划超时
+    description: 超时回退 OpenCC/短语表变体
+    control: number
+    unit: ms
+    min: 1000
+    max: 30000
+
+  subscriptions.discovery.llm.ranker_timeout_ms:
+    label: 语义排序超时
+    description: 超时回退极简召回分
+    control: number
+    unit: ms
+    min: 2000
+    max: 60000
+
+  subscriptions.discovery.llm.max_candidates:
+    label: 语义排序候选数
+    description: 交给 LLM 的 top N；越多越准但越慢
+    control: number
+    unit: 个
+    min: 4
+    max: 32
+
+  subscriptions.discovery.llm.cache_ttl_ms:
+    label: LLM 结果缓存
+    description: 同 query/候选复用排序结果
+    control: number
+    unit: ms
+    min: 0
+    max: 86400000
