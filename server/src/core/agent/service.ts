@@ -10,7 +10,6 @@ import {
   convertToModelMessages,
   createUIMessageStream,
   createUIMessageStreamResponse,
-  toUIMessageStream,
   type LanguageModel,
   type UIMessage,
 } from 'ai';
@@ -28,10 +27,12 @@ import { emitEvent } from '../events.js';
 import { getLogger } from '../logging.js';
 import { buildSystemPrompt, computePromptVersion, validatePromptContext } from './prompts.js';
 import { toolSummary, toolsetHash } from './tools/spec.js';
-import { buildAgent, type AgentRuntimeCallbacks } from './runtime/ai-sdk.js';
+import type { AgentRuntimeCallbacks } from './runtime/ai-sdk.js';
+import { runAgentTurn } from './loop/runner.js';
+import type { TurnOutcome } from './loop/outcome.js';
 import { RunRegistry } from './run/registry.js';
 import { RunRecorder } from './run/recorder.js';
-import type { RunStore } from './run/store.js';
+import type { RunStatus, RunStore } from './run/store.js';
 import {
   getResumableStreams,
   wrapResumable,
@@ -56,7 +57,7 @@ import { verifyApprovalContinuation } from './approval/verify.js';
 import { buildWriteInputRefiners } from './tools/write-input.js';
 
 const log = getLogger('agent');
-export const DEFAULT_MAX_STEPS = 10;
+export const DEFAULT_MAX_STEPS = 50;
 /** 进程内审批签名密钥：防客户端伪造 approval-responded；重启后旧审批 fail-closed。 */
 const APPROVAL_SECRET = randomBytes(32);
 
@@ -275,115 +276,67 @@ export class AgentService {
       const refineToolInput = toolDeps.resolveItem
         ? buildWriteInputRefiners(specs, toolDeps.resolveItem)
         : undefined;
-      const agent = buildAgent({
-        model,
-        instructions: systemPrompt,
-        tools,
-        maxSteps: this.maxSteps(),
-        ...(toolApproval ? { toolApproval } : {}),
-        ...(refineToolInput ? { refineToolInput } : {}),
-        toolApprovalSecret: APPROVAL_SECRET,
-        callbacks,
-      });
       const rawModelMessages = await convertToModelMessages(context.messages, {
         tools,
         // 历史里可能有中止时悬挂的工具调用；不要让它们进入模型消息序列。
         ignoreIncompleteToolCalls: true,
       });
       const modelMessages = pruneModelMessages(rawModelMessages);
-      const agentStream = await agent.stream({
-        messages: modelMessages,
-        abortSignal: controller.signal,
-      });
+      const metadata = {
+        runId,
+        model: llmConfig.model,
+        promptVersion,
+        toolsetHash: toolsetHashValue,
+      };
 
       let streamFailed = false;
+      let turnOutcome: TurnOutcome | null = null;
       const uiStream = createUIMessageStream({
         originalMessages: messages,
         execute: async ({ writer }) => {
-          let wroteText = false;
-          let sawApproval = false;
-          let responseMessageId: string | undefined;
-          const metadata = {
-            runId,
-            model: llmConfig.model,
-            promptVersion,
-            toolsetHash: toolsetHashValue,
-          };
-          const first = toUIMessageStream({
-            stream: agentStream.stream,
+          const result = await runAgentTurn({
+            model,
+            instructions: systemPrompt,
             tools,
+            maxSteps: this.maxSteps(),
+            ...(toolApproval ? { toolApproval } : {}),
+            ...(refineToolInput ? { refineToolInput } : {}),
+            toolApprovalSecret: APPROVAL_SECRET,
+            callbacks,
+            abortSignal: controller.signal,
+            modelMessages,
             originalMessages: messages,
-            sendStart: true,
-            sendFinish: false,
             messageMetadata: () => metadata,
-            onError: (err: unknown) => errMessage(err),
+            writer,
           });
-          const reader = first.getReader();
-          while (true) {
-            const { done, value } = await reader.read();
-            if (done) break;
-            if (value.type === 'start' && value.messageId) responseMessageId = value.messageId;
-            if (value.type === 'text-delta') wroteText = true;
-            if (value.type === 'tool-approval-request') sawApproval = true;
-            writer.write(value);
-          }
-          const finishReason = await agentStream.finishReason;
-          // 步数上限打满时最后一轮停在工具调用（finishReason=tool-calls 且无文本产出）：
-          // 按"以已有结果收尾"的约定补一轮纯文本总结；审批挂起/已有文本时不做。
-          if (!sawApproval && !wroteText && finishReason === 'tool-calls') {
-            const responseMessages = await agentStream.responseMessages;
-            const continuation = buildAgent({
-              model,
-              instructions: systemPrompt,
-              tools,
-              maxSteps: 1,
-              toolChoice: 'none',
-              ...(toolApproval ? { toolApproval } : {}),
-              ...(refineToolInput ? { refineToolInput } : {}),
-              toolApprovalSecret: APPROVAL_SECRET,
-              callbacks: this.agentCallbacks(runRecorder),
-            });
-            const continuationStream = await continuation.stream({
-              messages: [...modelMessages, ...responseMessages],
-              abortSignal: controller.signal,
-            });
-            const second = toUIMessageStream({
-              stream: continuationStream.stream,
-              tools,
-              originalMessages: messages,
-              sendStart: false,
-              sendFinish: true,
-              generateMessageId: () => responseMessageId ?? randomUUID(),
-              messageMetadata: () => metadata,
-              onError: (err: unknown) => errMessage(err),
-            });
-            const reader2 = second.getReader();
-            while (true) {
-              const { done, value } = await reader2.read();
-              if (done) break;
-              writer.write(value);
-            }
-          } else {
-            writer.write({ type: 'finish', finishReason: finishReason ?? 'stop' });
-          }
+          turnOutcome = result.outcome;
         },
         onEnd: async ({ messages: finalMessages, isAborted, responseMessage }) => {
           const lastAssistant = [...finalMessages].reverse().find((m) => m.role === 'assistant');
-          const status = isAborted
-            ? 'aborted'
-            : streamFailed
-              ? 'failed'
-              : hasPendingApproval(lastAssistant)
-                ? 'waiting_approval'
-                : 'completed';
+          let status: RunStatus;
+          let error: string | null = null;
+          if (turnOutcome) {
+            status = turnOutcome.status;
+            error = turnOutcome.error ?? null;
+          } else if (isAborted) {
+            status = 'aborted';
+          } else if (streamFailed) {
+            status = 'failed';
+            error = 'Agent 流式输出失败';
+          } else if (hasPendingApproval(lastAssistant)) {
+            status = 'waiting_approval';
+          } else {
+            status = 'incomplete';
+            error = 'empty_response';
+          }
           // onEnd 会在流 close 前 await；先落 DB 再广播 run-finished，
           // 保证客户端看到完成事件 / 后续 resume 读到 done 时最终回答已经存在。
           this.persistResponseMessage(threadId, responseMessage, finalMessages);
           this.recordDeniedApprovals(recorder, messages, finalMessages);
-          recorder?.finish(status, streamFailed ? 'Agent 流式输出失败' : null);
+          recorder?.finish(status, error);
           // 先释放 run registry / 广播 run-finished，再做标题 LLM：
           // 标题生成慢时不能让侧栏一直显示“运行中”、也不能拖住下一次发送。
-          finishRun(status);
+          finishRun(status, error ?? undefined);
           if (needsLlmTitle && !isAborted) {
             void this.ensureThreadTitle(threadId!, finalMessages)
               .then(() => emitEvent('agent', { type: 'thread-title', threadId: threadId! }))
@@ -582,8 +535,7 @@ export class AgentService {
       onToolExecutionStart: (event) => recorder.toolStart(event),
       onToolExecutionEnd: (event) => recorder.toolEnd(event),
       onEnd: (event) => recorder.addUsage(event.usage, event.finalStep?.usage),
-      onAbort: () => recorder.finish('aborted'),
-      onError: () => recorder.finish('failed'),
+      onError: (event) => log.warn({ err: event.error }, 'agent 模型流错误'),
     };
   }
 

@@ -335,7 +335,7 @@ fields:
 
   agent.max_steps:
     label: 单轮步数上限
-    description: Agent 循环防失控
+    description: Agent 循环防失控；达到上限会强制用已有结果收尾，仍无最终文本则标记未完成
     control: number
     unit: 步
     min: 1

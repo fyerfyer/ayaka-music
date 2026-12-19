@@ -4,7 +4,13 @@
  */
 import type { DB } from '../../store.js';
 
-export type RunStatus = 'running' | 'waiting_approval' | 'completed' | 'aborted' | 'failed';
+export type RunStatus =
+  | 'running'
+  | 'waiting_approval'
+  | 'completed'
+  | 'incomplete'
+  | 'aborted'
+  | 'failed';
 export type StepType = 'model' | 'tool';
 export type StepStatus = 'ok' | 'error' | 'pending';
 

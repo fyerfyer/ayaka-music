@@ -21,6 +21,7 @@ test('公开默认值：Jev/音频画像默认关闭，术曲偏好默认不强�
   assert.equal(config.search.judge.base_url, '');
   assert.equal(config.search.version_filter.mode, 'off');
   assert.equal(config.agent.preferences.vocaloid_cover_only, false);
+  assert.equal(config.agent.max_steps, 50);
   assert.equal(config.audio.analysis.enabled, false);
   assert.equal(config.lyrics.cross_source.enabled, true);
   assert.equal(config.local.lyrics_batch.cross_source, false);

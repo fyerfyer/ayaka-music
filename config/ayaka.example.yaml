@@ -92,7 +92,7 @@ subscriptions:
       cache_ttl_ms: 600000        # 同 query/候选的 LLM 结果缓存（10 分钟）
 
 agent:
-  max_steps: 10                   # 单轮 ToolLoopAgent 步数上限
+  max_steps: 50                   # 单轮 ToolLoopAgent 步数上限（1–50；达到上限会强制总结）
   require_approval: true          # 写工具（建歌单/入队/下载等）先审批
   context:
     budget_tokens: 0              # 0 = 自动（上一轮 provider input_tokens 反馈压缩）

@@ -193,7 +193,7 @@ const tasteSchema = z
 
 const agentSchema = z
   .strictObject({
-    max_steps: int(1, 50).default(10),
+    max_steps: int(1, 50).default(50),
     require_approval: boolish.default(true),
     context: contextSchema,
     skills: skillsSchema,

@@ -27,7 +27,13 @@ export interface AgentActiveRun {
   startedAt: number;
 }
 
-export type AgentRunStatus = 'running' | 'waiting_approval' | 'completed' | 'aborted' | 'failed';
+export type AgentRunStatus =
+  | 'running'
+  | 'waiting_approval'
+  | 'completed'
+  | 'incomplete'
+  | 'aborted'
+  | 'failed';
 
 export interface AgentRun {
   id: string;

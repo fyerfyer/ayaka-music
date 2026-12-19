@@ -1806,7 +1806,14 @@ export function FallbackToolCard(props: ToolCallMessagePartProps) {
 /** load_skill：只展示加载了哪个 playbook，不把整份 Markdown 当 JSON 渲染。 */
 export function SkillToolCard(props: ToolCallMessagePartProps) {
   const args = props.args as { name?: string; file?: string };
-  const result = props.result as { name?: string; content?: string; children?: string[]; error?: string } | undefined;
+  const result = props.result as
+    | {
+        name?: string;
+        content?: string;
+        children?: Array<{ name: string; description?: string }>;
+        error?: string;
+      }
+    | undefined;
   const running = !props.isError && result === undefined;
   return (
     <ToolCardShell
@@ -1819,7 +1826,9 @@ export function SkillToolCard(props: ToolCallMessagePartProps) {
       {result?.content && (
         <Text size="xs" c="dimmed">
           已加载 {result.name ?? args.name ?? 'skill'}（{result.content.length} 字）
-          {result.children && result.children.length > 0 ? ` · 子技能：${result.children.join(' / ')}` : ''}
+          {result.children && result.children.length > 0
+            ? ` · 子技能：${result.children.map((child) => child.name).join(' / ')}`
+            : ''}
         </Text>
       )}
     </ToolCardShell>

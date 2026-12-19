@@ -1432,6 +1432,7 @@ body.app-unfocused .connection-dot[data-connected] {
 }
 
 .agent-trace-dot.completed { background: var(--mantine-color-green-6); }
+.agent-trace-dot.incomplete { background: var(--mantine-color-orange-6); }
 .agent-trace-dot.running { background: var(--mantine-color-blue-6); }
 .agent-trace-dot.waiting_approval { background: var(--mantine-color-yellow-6); }
 .agent-trace-dot.aborted { background: var(--mantine-color-gray-5); }

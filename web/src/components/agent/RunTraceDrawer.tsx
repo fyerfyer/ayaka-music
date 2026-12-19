@@ -32,6 +32,7 @@ const STATUS_COLOR: Record<AgentRunStatus, string> = {
   running: 'blue',
   waiting_approval: 'yellow',
   completed: 'green',
+  incomplete: 'orange',
   aborted: 'gray',
   failed: 'red',
 };
@@ -44,6 +45,8 @@ function statusLabel(status: AgentRunStatus): string {
       return '等待审批';
     case 'completed':
       return '已完成';
+    case 'incomplete':
+      return '未完成';
     case 'aborted':
       return '已中止';
     case 'failed':
@@ -236,6 +239,7 @@ export function RunTraceDrawer({
         0,
       ),
       completed: all.filter((entry) => entry.run.status === 'completed').length,
+      incomplete: all.filter((entry) => entry.run.status === 'incomplete').length,
       aborted: all.filter((entry) => entry.run.status === 'aborted').length,
       failed: all.filter((entry) => entry.run.status === 'failed').length,
     };
@@ -285,11 +289,11 @@ export function RunTraceDrawer({
               <Group gap={6} mb={4}>
                 <IconCpu size={13} />
                 <Text size="xs" c="dimmed">
-                  已完成 / 中止 / 失败
+                  已完成 / 未完成 / 中止 / 失败
                 </Text>
               </Group>
               <Text fw={700} fz="lg">
-                {summary.completed} / {summary.aborted} / {summary.failed}
+                {summary.completed} / {summary.incomplete} / {summary.aborted} / {summary.failed}
               </Text>
             </Box>
             <Box>
