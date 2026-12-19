@@ -14,8 +14,8 @@ export function createLoadSkillTool(deps: LoadSkillDeps) {
   return createTool({
     id: 'load_skill',
     description:
-      '读取领域 playbook 正文（Markdown）。当任务涉及多步流程（VIP/不可播替代、季番 OP/ED、品味档案使用、术曲翻唱、歌单/入队/下载、相似发现、LoveLive、日系音乐发现、最近/流行/新出）时，' +
-      '按 system prompt 的 Skills 列表传 name；根 Skill 会返回 children（子技能）、references（可继续读取的参考文件）与 scripts（附带脚本，仅展示，不自动执行）。' +
+      '读取领域 playbook 正文（Markdown）。当任务涉及多步流程或领域规则时，按 system prompt 的 Skills 列表传 name；' +
+      '根 Skill 会返回 children（子技能）、references（可继续读取的参考文件）与 scripts（附带脚本，仅展示，不自动执行）。' +
       '需要某一篇参考文档时传 file="references/xxx.md"。返回 content 或 error（含可用 skill 名）。不要凭记忆执行长流程。',
     inputSchema: z.object({
       name: z.string().min(1),

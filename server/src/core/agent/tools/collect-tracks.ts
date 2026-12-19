@@ -2,7 +2,7 @@
  * collect_tracks：Skill 驱动的候选收集器。
  *
  * 只做确定性工作：执行 Agent 给的互补检索词、合并去重、硬过滤、配额。
- * 不读品味档案、不生成检索词、不做口味打分/MMR/Jev 声线；这些由 discovery Skill 决定。
+ * 不读品味档案、不生成检索词、不做口味打分/MMR/Jev 声线；这些由 discovery / similar-music Skills 决定。
  */
 import { z } from 'zod';
 import type { MusicItem, SearchSort } from '@ayaka-music-pipe/plugin-sdk';
@@ -278,7 +278,8 @@ export function createCollectTracksTool(deps: CollectTracksDeps) {
       '相似发现尽量传 seed：返回 seedTitleMatch/seedArtistMatch/seedAdjacent，默认丢弃完全相同的 seed 条目；requireSeedMatch=true 时只留标题/艺人命中 seed 的候选。' +
       'familiarArtists 默认只做 familiar 标记与多样性诊断；用户明确要“更多新面孔”时再传 maxFamiliarShare/maxPerFamiliarArtist/maxSeedAdjacent 启用配额。' +
       'playable=false 会小幅降权；同作品/同录音去重时优先保留可播版本。用户要“能直接听”时传 requirePlayable=true。' +
-      'filters.synthetic 只过滤 VOCALOID/UTAU 合成音原曲，AI 翻唱默认保留；要排除 AI 翻唱传 filters.aiCover=false。',
+      'filters.synthetic 只过滤 VOCALOID/UTAU 合成音原曲，AI 翻唱默认保留；要排除 AI 翻唱传 filters.aiCover=false。' +
+      '注意：这是带多样性配额与 RRF 排序的推荐召回器，不用于穷举某会社/系列/艺人全部作品（同艺人配额会丢掉跨作品曲目）；找全目录先按 system prompt 加载 music-domains 规则，再逐部用 search_music 验证。',
     inputSchema,
     outputSchema,
     timeoutMs: 60_000,
@@ -770,7 +771,7 @@ export function createCollectTracksTool(deps: CollectTracksDeps) {
           Object.keys(output.errors).length > 0
             ? `部分失败：${JSON.stringify(output.errors)}`
             : '',
-          '最终取舍按 selection.md；同 Producer/同曲风若 styleMatch 有证据可保留；用户要“换一批”时下一轮传 maxSeedAdjacent=0.4；用户要“能直接听”时传 requirePlayable=true。用 present_recommendations 分组展示，不要重复整份列表。',
+          '最终取舍按 discovery / similar-music 或对应领域 Skill；同 Producer/同曲风若 styleMatch 有证据可保留；用户要“换一批”时下一轮传 maxSeedAdjacent=0.4；用户要“能直接听”时传 requirePlayable=true。用 present_recommendations 分组展示，不要重复整份列表。',
         ]
           .filter(Boolean)
           .join('\n'),

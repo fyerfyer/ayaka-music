@@ -19,6 +19,25 @@ test('web_search：未配置 provider 返回降级文案，不抛异常', async 
   assert.match(out.error ?? '', /未配置 api key/);
 });
 
+test('web_search：timeRange=all 合法且不向 provider 传时间窗', async () => {
+  const calls: unknown[] = [];
+  const provider: WebSearchProvider = {
+    id: 'fake',
+    search: async (_query, _limit, options) => {
+      calls.push(options ?? null);
+      return [];
+    },
+  };
+  const tool = createWebSearchTool({ webSearch: provider });
+  const parsed = tool.inputSchema.safeParse({ query: '时停社', timeRange: 'all' });
+  assert.equal(parsed.success, true);
+  assert.equal(tool.inputSchema.safeParse({ query: 'x', timeRange: 'invalid' }).success, false);
+  if (parsed.success) {
+    await tool.execute(parsed.data, { toolCallId: 'web1' });
+  }
+  assert.deepEqual(calls, [{}]);
+});
+
 test('web_search：provider 结果原样回流，抛错归一为 error 字段', async () => {
   const provider: WebSearchProvider = {
     id: 'tavily',

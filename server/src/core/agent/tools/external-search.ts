@@ -1,9 +1,9 @@
 /**
  * external_search：显式查询外部知识源。
  *
- * sources 由 Agent 按 taste-profile Skill 决定（最多 2 个，并行）；
+ * sources 由 Agent 按当前领域 Skill / 任务需要决定（最多 2 个，并行）；
  * 工具只做参数校验、调用与紧凑输出，不做“看到 anime 就查 AniList”的自动路由。
- * season/themes 模式把季番/主题数据归一后返回，合并策略由 anime-season Skill 驱动。
+ * season/themes 模式把季番/主题数据归一后返回，合并策略由 music-domains/anime Skill 驱动。
  */
 import { z } from 'zod';
 import { createTool } from './spec.js';
@@ -70,7 +70,7 @@ export function createExternalSearchTool(deps: ExternalSearchDeps) {
     id: 'external_search',
     description:
       '显式查询外部知识源（AniList / AnisongDB / MusicBrainz / LLWiki / UtaiteDB / MAL）。' +
-      'sources 由你按 taste-profile Skill 决定，最多 2 个并行；工具不做自动 provider 路由。' +
+      'sources 由当前领域 Skill / 任务需要决定，最多 2 个并行；工具不做自动 provider 路由。' +
       'mode=search 用 query 查实体/歌曲/动画；mode=season 用 year/season 查 AnisongDB 主题 + AniList 热度/idMal；' +
       'mode=themes 用 malId 取 MAL 的 OP/ED 兜底。外部结果只是线索，推荐前必须用 search_music 验证。',
     inputSchema,

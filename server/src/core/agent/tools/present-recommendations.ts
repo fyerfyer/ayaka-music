@@ -15,7 +15,7 @@ const groupSchema = z.object({
 
 export const recommendationsSchema = z.object({
   intro: z.string().optional().describe('给用户的一句开场说明'),
-  groups: z.array(groupSchema).min(1).max(8),
+  groups: z.array(groupSchema).min(1).max(20),
 });
 
 export type Recommendations = z.infer<typeof recommendationsSchema>;
@@ -30,7 +30,7 @@ export function createPresentRecommendationsTool(deps: PresentRecommendationsDep
     description:
       '把最终推荐以结构化卡片展示给用户（分组 + 理由 + 可播放条目）。确定要给出推荐列表时优先用它，而不是在 Markdown 里重复整份列表；' +
       'items 的 platform/id 必须原样来自工具结果。服务端会重新从索引还原条目并覆盖 playable；无法还原的条目会被移除。' +
-      '不可播条目会标红；组标题/理由写“可直接播放”但含 VIP 时会产生警告。调用后只需一句简短收尾，不要再重复整份列表。',
+      '不可播条目会标红；组标题/理由写“可直接播放”但含 VIP 时会产生警告。最多 20 组、每组 30 条，超过时合并相近分组或分批交付。调用后只需一句简短收尾，不要再重复整份列表。',
     inputSchema: recommendationsSchema,
     execute: async (input) => {
       // 模型只能看到 search/collect 的文本结果（不含 cover），推荐卡必须在

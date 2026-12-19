@@ -18,15 +18,15 @@ export function createWebSearchTool(deps: WebSearchToolDeps) {
     id: 'web_search',
     description:
       '联网搜索（Tavily），为“最近/流行/新出”类发现型查询取线索：歌名、番名、唱见名、新闻等。返回 results（title/url/snippet/publishedAt）。' +
-      '用户说“最新/最近/今年”时传 timeRange（day/week/month/year），或省略由 query 自动判断；结果里的 publishedAt 可用于核对时效。' +
+      '用户说“最新/最近/今年”时传 timeRange（day/week/month/year，all=不限时间窗），或省略由 query 自动判断；结果里的 publishedAt 可用于核对时效。' +
       'Web 结果只是线索，不能当可播放证据：拿到线索后必须用 search_music 回音源验证。' +
       '未配置 key/额度用尽时返回错误，改用插件搜索与已有知识，并告知用户。',
     inputSchema: z.object({
       query: z.string().min(1),
       timeRange: z
-        .enum(['day', 'week', 'month', 'year'])
+        .enum(['day', 'week', 'month', 'year', 'all'])
         .optional()
-        .describe('发布时间窗；最新/最近类查询建议传 year 或 month'),
+        .describe('发布时间窗；最新/最近类查询建议传 year 或 month；all=不限'),
       topic: z.enum(['general', 'news']).optional().describe('general=通用，news=新闻时效'),
     }),
     outputSchema: z.object({
@@ -46,7 +46,8 @@ export function createWebSearchTool(deps: WebSearchToolDeps) {
       }
       try {
         const intent = detectSearchIntent(input.query);
-        const timeRange = input.timeRange ?? intent.timeRange;
+        const requested = input.timeRange ?? intent.timeRange;
+        const timeRange = requested === 'all' ? undefined : requested;
         const results = await deps.webSearch.search(input.query, WEB_SEARCH_MAX_RESULTS, {
           ...(timeRange ? { timeRange } : {}),
           ...(input.topic ? { topic: input.topic } : {}),
