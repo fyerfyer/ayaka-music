@@ -1,7 +1,6 @@
 ---
 name: podcast-subscription
 description: 播客频道/唱见/VTuber/UP 主订阅发现与更新流流程；用户说“想订阅/想持续跟进/推荐一些播客”时先读。
-parent: discovery
 ---
 
 # 播客 / 创作者订阅流程
@@ -19,7 +18,7 @@ parent: discovery
    - 类别直接搜：`search_artists({query:'唱见'})`、`search_artists({query:'Vtuber'})`、`search_music({type:'podcast', query:'唱见'})`；
    - 合集补搜：`search_artists({query:'唱见合集'})`、`search_artists({query:'Vtuber 合集'})`；
    - 名字种子：`web_search`、品味档案/`taste_profile`；有种子艺人时用 `listenbrainz_similar` 扩展同场景名字。
-2. 对每个具体名字调 `discover_subscriptions`（一次可传 1–8 个 queries（受 discovery 预算限制）、limit 最多 24；用户明确要女声时传 `vocal:'female'`）。**把外部搜索/品味档案返回的名字尽量合并成一次调用**；超过 8 个再分批。工具会真实拉最新节目，并让 LLM 做 query 变体 + listwise 语义排序（名字/单集证据/近期更新/内容是否音乐）；已知男声只做软降权，unknown 保留。小频道/低活跃账号会留在 `fuzzy` 并标“需确认”，不要直接丢掉。
+2. 对每个具体名字调 `discover_subscriptions`（一次可传 1–8 个 queries、limit 最多 24，受订阅发现配置预算限制；用户明确要女声时传 `vocal:'female'`）。**把外部搜索/品味档案返回的名字尽量合并成一次调用**；超过 8 个再分批。工具会真实拉最新节目，并让 LLM 做 query 变体 + listwise 语义排序（名字/单集证据/近期更新/内容是否音乐）；已知男声只做软降权，unknown 保留。小频道/低活跃账号会留在 `fuzzy` 并标“需确认”，不要直接丢掉。
    - 工具会自动用平台别名、MusicBrainz/UtaiteDB 别名补搜（示例艺人→サンプルアーティスト、SampleArtist→サンプル歌手、SampleGroup→示例组合）；用户只给中文名/罗马字时也可以直接搜，不必先让用户补日文名。
    - 结果分 `candidates`（本人/官方，或名字精确匹配的音乐合集）、`rejected`（LLM 判定听书/纯杂谈/不相关）、`fuzzy`（名字相近/需确认）、`episodeChannels`（剩余收录了该名字节目但不是目标的频道）、`keywordChannels`（频道关键词发现）和 `explorations`（类别标签的平台关键词兜底）。`role=collection` 的合集可以是主候选；不要把它当成“假账号”。
    - 官方歌手账号（歌手账号）与官方 视频创作者 都可以订阅；`role=creator` 是本人/官方，`role=collection` 是歌单/自用/搬运合集。用户想收某人的全部翻唱/歌枠时，合集是合法目标；展示上传者，不要只说“不是本人”就排除。

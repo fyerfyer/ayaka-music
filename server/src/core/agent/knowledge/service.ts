@@ -1,7 +1,7 @@
 /**
  * 外部元数据服务：只负责显式 provider 查询与季番数据归一。
  *
- * 本地 YAML 实体卡片已移除；用户口味在 core/agent/taste，发现流程由 discovery Skill 驱动。
+ * 本地 YAML 实体卡片已移除；用户口味在 core/agent/taste，发现流程由 discovery / similar-music / music-domains Skills 驱动。
  * 这里不做“看到 anime 就查 AniList”这类策略，sources 由 Agent 决定。
  */
 import { getLogger } from '../../logging.js';

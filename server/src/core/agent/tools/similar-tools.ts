@@ -6,7 +6,7 @@
  *   找不到再搜一次；代理只用于音频画像，不改变种子身份；
  * - 本地音频画像（Essentia + Discogs-EffNet）：BPM/danceability/风格 tags/embedding，
  *   冷门 Vocaloid 也能拿到“有节奏感”的证据；
- * - 只解释一首歌的画像，不负责候选召回/相似推荐（那是 discovery Skill + collect_tracks）。
+ * - 只解释一首歌的画像，不负责候选召回/相似推荐（那是 similar-music Skill + collect_tracks）。
  */
 import { z } from 'zod';
 import type { MusicItem, SearchType } from '@ayaka-music-pipe/plugin-sdk';

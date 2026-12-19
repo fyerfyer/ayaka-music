@@ -12,7 +12,8 @@ description: 精确/半精确音乐检索的根流程：用户给出歌名、歌
 3. **只有歌手/频道/UP 主名**：先 `search_artists`，再 `get_artist_works`；不要用 `search_music` 硬搜歌手名后拿同歌手其他歌凑数。类别/合集（唱见、VTuber、歌枠、翻唱合集）直接用 `search_artists` 的原始结果，必要时补搜字面合集词；不要先跑 LLM 规划。
 4. **多义/模糊**：同一名字对应多位艺人、原曲 vs 翻唱、同名不同版本时，用 `request_clarification` 给 2–4 个候选。
 5. **不可播放**：VIP/无版权/下架条目如实标注；需要替代时走 `vip-alternative`，不要绕过 DRM。
-6. **输出**：用 `present_recommendations` 或简短列表；`platform/id` 必须来自工具结果。
+6. **完整目录/作品全表**：用户要“某会社/系列/企划/艺人的歌全列出来/找全主题歌”时，转到 `music-domains` 的完整目录规则（按领域加载子 Skill），不要只搜一次就交付。
+7. **输出**：用 `present_recommendations` 或简短列表；`platform/id` 必须来自工具结果。
 
 ## 图片/截图
 

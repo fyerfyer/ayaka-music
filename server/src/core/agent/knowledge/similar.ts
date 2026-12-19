@@ -2,7 +2,7 @@
  * 曲风画像（纯函数）。
  *
  * 输入来自平台标签（B 站 tags、可播代理 tags）、本地音频画像与标题/艺人信号；
- * 可选合并本地音频画像（TrackProfile.source='audio'）。候选召回/取舍在 discovery Skill。
+ * 可选合并本地音频画像（TrackProfile.source='audio'）。候选召回/取舍在 similar-music / discovery Skills。
  */
 import type { MusicItem } from '@ayaka-music-pipe/plugin-sdk';
 import { coreTitle } from '../../search/text/title.js';

@@ -4,7 +4,7 @@
  *
  * 这里不写任何具体工具 ID 的分支，也不维护 skill 路由表：
  * - 工具局部事实在 tool description；
- * - 跨工具流程在 assets/skills/*.md（frontmatter description 就是路由线索）；
+ * - 跨工具流程/领域知识在 assets/skills/<name>/SKILL.md（frontmatter description 就是路由线索）；
  * - system prompt 只保留对任何工具集都成立的全局不变量。
  *
  * prompt 模板修改后需重启（与手工改 YAML 的语义一致）；文件缺失会在首次组装时抛错。

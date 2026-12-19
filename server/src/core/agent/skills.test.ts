@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { loadSkills, parseSkillMarkdown } from './skills.js';
 
 test('parseSkillMarkdown：解析 frontmatter name/description 与正文', () => {
@@ -81,7 +82,7 @@ test('loadSkills：多目录按顺序加载，同名后者覆盖前者', () => {
   try {
     fs.writeFileSync(
       path.join(builtin, 'anime.md'),
-      '---\nname: anime-season\ndescription: builtin\n---\nbuiltin body',
+      '---\nname: anime\ndescription: builtin\n---\nbuiltin body',
     );
     fs.writeFileSync(
       path.join(builtin, 'only-builtin.md'),
@@ -89,18 +90,55 @@ test('loadSkills：多目录按顺序加载，同名后者覆盖前者', () => {
     );
     fs.writeFileSync(
       path.join(user, 'anime.md'),
-      '---\nname: anime-season\ndescription: user override\n---\nuser body',
+      '---\nname: anime\ndescription: user override\n---\nuser body',
     );
     const registry = loadSkills([builtin, user]);
     assert.deepEqual(registry.list(), [
-      { name: 'anime-season', description: 'user override' },
+      { name: 'anime', description: 'user override' },
       { name: 'only-builtin', description: 'builtin only' },
     ]);
-    assert.equal(registry.get('anime-season')?.content, 'user body');
+    assert.equal(registry.get('anime')?.content, 'user body');
   } finally {
     fs.rmSync(builtin, { recursive: true, force: true });
     fs.rmSync(user, { recursive: true, force: true });
   }
+});
+
+test('内置 Skills：music-domains 领域层级与无悬空引用', () => {
+  const assets = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../../../assets/skills');
+  const registry = loadSkills(assets);
+  assert.ok(registry.get('music-domains'), '应有 music-domains 根 Skill');
+  assert.equal(registry.get('music-domains')?.parent, undefined);
+  assert.deepEqual(
+    registry
+      .childrenOf('music-domains')
+      .map((skill) => skill.name)
+      .sort(),
+    ['anime', 'galgame', 'girl-band', 'jpop', 'love-live', 'vocaloid-covers'],
+  );
+  for (const removed of ['discography', 'taste-profile', 'japanese-music-discovery', 'anime-season']) {
+    assert.equal(registry.get(removed), null, `${removed} 不应再作为 Skill 存在`);
+  }
+  for (const skill of registry.skills) {
+    if (skill.parent) {
+      assert.ok(registry.get(skill.parent), `Skill ${skill.name} 的 parent ${skill.parent} 必须存在`);
+    }
+  }
+  assert.deepEqual(registry.get('discovery')?.references, []);
+  assert.equal(registry.get('similar-music')?.parent, undefined);
+  assert.equal(registry.get('podcast-subscription')?.parent, undefined);
+  assert.match(registry.get('music-domains')?.content ?? '', /collect_tracks/);
+  assert.match(registry.get('music-domains')?.content ?? '', /完整目录/);
+  assert.match(registry.get('galgame')?.content ?? '', /present_recommendations/);
+  assert.match(registry.get('galgame')?.content ?? '', /纯k|ニコカラ/);
+  assert.ok(
+    (registry.get('music-domains')?.content.length ?? 0) < 4096,
+    'music-domains 应保持精简',
+  );
+  assert.ok(
+    (registry.get('discovery')?.content.length ?? 0) < 4096,
+    'discovery 应保持精简',
+  );
 });
 
 test('loadSkills：scripts/ 作为附带资源加载，不进入正文', () => {
@@ -119,5 +157,35 @@ test('loadSkills：scripts/ 作为附带资源加载，不进入正文', () => {
     assert.equal(registry.get('discovery')?.content, 'root body');
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+
+test('内置资产不再引用已删除的 Skill/reference 名称', () => {
+  const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../../..');
+  const stale = /anime-season|japanese-music-discovery|discovery\/references|selection\.md|query-planning\.md|query-budget\.md/;
+  const paths: string[] = [];
+  const walk = (dir: string) => {
+    for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+      const full = path.join(dir, entry.name);
+      if (entry.isDirectory()) {
+        if (entry.name === 'scripts') continue;
+        walk(full);
+      } else if (entry.isFile() && entry.name.endsWith('.md')) {
+        paths.push(full);
+      }
+    }
+  };
+  for (const dir of ['assets/skills', 'assets/prompts', 'assets/taste']) {
+    walk(path.join(root, dir));
+  }
+  paths.push(
+    ...['collect-tracks.ts', 'load-skill.ts', 'external-search.ts', 'web-search.ts'].map((file) =>
+      path.join(root, 'server/src/core/agent/tools', file),
+    ),
+  );
+  for (const file of paths) {
+    const text = fs.readFileSync(file, 'utf8');
+    assert.doesNotMatch(text, stale, `残留旧 Skill/reference 引用：${file}`);
   }
 });

@@ -16,7 +16,7 @@
 ## 动画 OP/ED
 
 - 常看的年代/季度/类型：
-- 季番任务用 `anime-season` Skill + `external_search({mode:'season'})`；不要凭记忆列新番。
+- 季番任务用 `music-domains` 下的 `anime` Skill + `external_search({mode:'season'})`；不要凭记忆列新番。
 
 ## 声音 / 编曲标签
 

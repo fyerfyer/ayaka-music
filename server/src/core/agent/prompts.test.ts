@@ -63,11 +63,11 @@ test('buildSystemPrompt：Skills 索引是数据驱动的，没有手写路由�
     tools: [tool('load_skill', '读取领域 playbook 正文')],
     skills: [
       { name: 'vip-alternative', description: 'VIP/不可播替代流程' },
-      { name: 'anime-season', description: '季番 OP/ED' },
+      { name: 'anime', description: '季番 OP/ED' },
     ],
   });
   assert.match(prompt, /- vip-alternative：VIP\/不可播替代流程/);
-  assert.match(prompt, /- anime-season：季番 OP\/ED/);
+  assert.match(prompt, /- anime：季番 OP\/ED/);
   assert.doesNotMatch(prompt, /→ vip-alternative/);
   assert.doesNotMatch(prompt, /VIP\/不可播替代 →/);
 });
@@ -102,11 +102,12 @@ test('buildSystemPrompt：全局不变量始终存在，不依赖具体工具是
     plugins: [],
     tools: [tool('search_music', '跨源检索')],
   });
-  assert.match(prompt, /platform\/id 必须原样来自真实工具结果/);
+  assert.match(prompt, /`?platform\/id`? 必须原样来自真实工具结果/);
   assert.match(prompt, /优先推荐可播放条目/);
   assert.match(prompt, /写操作会真实落库\/入队\/下载/);
-  assert.match(prompt, /单轮工具调用控制在 6 次以内/);
-  assert.match(prompt, /不要调用工具，也不要在正文里输出/);
+  assert.match(prompt, /收尾必须有文本说明/);
+  assert.doesNotMatch(prompt, /单轮工具调用控制在 6 次以内/);
+  assert.doesNotMatch(prompt, /不要调用工具，也不要在正文里输出/);
 });
 
 test('renderPromptTemplate：替换占位符，未知占位符报错', () => {
