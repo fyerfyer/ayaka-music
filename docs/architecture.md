@@ -183,8 +183,8 @@ flowchart LR
 
 ## Agent
 
-- Runtime: Vercel AI SDK `ToolLoopAgent` with `stopWhen: stepCountIs(maxSteps)`.
-- Messages use the AI SDK `UIMessage` format and are persisted in SQLite.
+- Runtime: Vercel AI SDK `ToolLoopAgent` with `stopWhen: stepCountIs(maxSteps)`; `core/agent/loop/` owns turn-state classification and the forced summary turn when the step budget ends on tool calls.
+- Messages use the AI SDK `UIMessage` format and are persisted in SQLite; runs that end without final text are recorded as `incomplete` rather than `completed`.
 - `ContextBuilder` budgets by the previous provider `input_tokens`, folding old tool results/text or dropping the oldest turns when needed.
 - Tools are declarative `ToolSpec`s wrapped by a single executor (timeout, cache, schema validation, approval, trace).
 - Write tools are exposed as native AI SDK approvals; the frontend responds and automatically continues the run.

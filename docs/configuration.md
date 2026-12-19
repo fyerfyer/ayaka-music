@@ -161,7 +161,7 @@ The first poll records a watermark and marks existing items read; only later ite
 
 ```yaml
 agent:
-  max_steps: 10
+  max_steps: 50       # 1–50; reaching the cap forces a text summary, empty result is recorded as incomplete
   require_approval: true
   context:
     budget_tokens: 0      # 0 = automatic

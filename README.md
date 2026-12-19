@@ -133,7 +133,7 @@ Read [docs/plugin-sdk.md](docs/plugin-sdk.md).
 
 ## Agent extension
 
-The assistant is optional and requires an OpenAI-compatible endpoint (`ai.base_url`, `ai.api_key`, `ai.model`). Tools are registered in `server/src/core/agent/tools/registry.ts`; multi-step behaviour lives in Markdown skills under `assets/skills/` (override with `config/skills/`). The system prompt is `assets/prompts/system.md`.
+The assistant is optional and requires an OpenAI-compatible endpoint (`ai.base_url`, `ai.api_key`, `ai.model`). Tools are registered in `server/src/core/agent/tools/registry.ts`; multi-step behaviour and domain knowledge live in Markdown skills under `assets/skills/<name>/SKILL.md` (override with `config/skills/`). The system prompt is `assets/prompts/system.md`.
 
 The framework-agnostic tool/approval/context/skill primitives live in [`packages/agent-kit`](packages/agent-kit) (MIT) and are published as [`@ayaka-music-pipe/agent-kit`](https://www.npmjs.com/package/@ayaka-music-pipe/agent-kit). The server adapts them to AI SDK `ToolLoopAgent`; custom runtimes can reuse `ToolSpec` and `ToolRunner` without depending on `ai`.
 

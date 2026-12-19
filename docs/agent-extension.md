@@ -11,7 +11,7 @@ ai:
   model: deepseek-flash
 
 agent:
-  max_steps: 10
+  max_steps: 50
   require_approval: true
 ```
 
@@ -45,6 +45,7 @@ sequenceDiagram
 - The server persists the final assistant message before broadcasting `run-finished`; the client may also upsert idempotently.
 - `GET /api/agent/threads/:id/messages` returns history plus `activeRun`, which lets a refreshed tab resume a resumable stream.
 - `POST /api/agent/chat/abort` cancels the active run. A new message aborts the previous run for that thread.
+- `core/agent/loop/` owns one turn's state machine. If a run reaches `max_steps` while the model is still calling tools (`finishReason=tool-calls`), the server appends one `toolChoice: 'none'` summary turn regardless of earlier progress text. If that summary still has no text (or fails), or a normal `stop` has no final-step text, the run is recorded as `incomplete` with a reason instead of `completed`.
 
 ## Tools
 
@@ -94,17 +95,19 @@ The resulting model messages are also passed through the SDK's `pruneMessages` m
 
 ## Skills and prompt
 
-- Built-in skills: `assets/skills/*.md` (workflow only).
-- User skills: `config/skills/*.md`; same filename overrides a built-in.
-- `agent.skills.dirs` controls search order.
-- Frontmatter contains name/description/parent/children; the prompt lists only names/descriptions and the model calls `load_skill` for the body.
-- System prompt: `assets/prompts/system.md` with `{{date}}`, `{{plugins}}`, `{{skills}}`, `{{tools}}`, `{{tasteProfile}}`, `{{preferences}}` placeholders. `prompts.ts` only reads and renders; it contains no tool routing table.
+- Built-in skills: `assets/skills/<name>/SKILL.md` (workflow and domain knowledge); optional `references/` and `scripts/` live beside `SKILL.md`.
+- Directory scanning stays flat: each direct child directory of `assets/skills/` is one skill. Logical hierarchy uses frontmatter `parent` (one level: root + direct children).
+- Current roots: `catalog-search` (child `vip-alternative`), `similar-music`, `discovery`, `music-domains` (children `jpop`, `girl-band`, `anime`, `galgame`, `vocaloid-covers`, `love-live`), `playlist-builder`, `podcast-subscription`.
+- `discovery` is the slim open-ended recommendation playbook; `similar-music` handles seed-similarity; `music-domains` carries domain sources and the complete-catalog rule (enumerate works, verify each work with `search_music`, never use `collect_tracks` for exhaustive catalogs).
+- User skills: `config/skills/`; a skill with the same name overrides a built-in. `agent.skills.dirs` controls search order.
+- Frontmatter contains name/description/parent; the prompt lists only names/descriptions and the model calls `load_skill` for the body. `load_skill` also lists children/references/scripts.
+- System prompt: `assets/prompts/system.md` with `{{date}}`, `{{plugins}}`, `{{skills}}`, `{{tools}}`, `{{tasteProfile}}`, `{{preferences}}` placeholders. `prompts.ts` only reads and renders; it contains no tool routing table or fixed tool-call budget.
 
 Domain facts (favourite artists, scenes, vocal ranges) belong in Markdown taste files, not in code. The public repository ships synthetic examples; keep personal profiles in `config/` and out of commits.
 
 ## Run trace and evaluation
 
-- `agent_runs` / `agent_steps` store status, model, prompt version, toolset hash, token usage, step/tool latency and errors.
+- `agent_runs` / `agent_steps` store status (`running` / `waiting_approval` / `completed` / `incomplete` / `aborted` / `failed`), model, prompt version, toolset hash, token usage, step/tool latency and errors.
 - `GET /api/agent/threads/:id/trace` returns all runs in a thread; `GET /api/agent/runs/:runId/trace` returns one run.
 - The UI exposes a session-level trace drawer.
 
