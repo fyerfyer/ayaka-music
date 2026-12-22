@@ -3,13 +3,10 @@
  * 这里保留稳定入口，工具文件继续从 `./spec.js` 引用。
  */
 export {
-  TOOL_ID_PATTERN,
-  assertToolId,
   createTool,
   toolModelOutput,
   toolSummary,
   toolsetHash,
-  truncateUtf8,
   wrapUntrustedToolOutput,
   type CreateToolConfig,
   type ToolApproval,

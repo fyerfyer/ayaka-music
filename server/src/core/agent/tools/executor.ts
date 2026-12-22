@@ -8,7 +8,6 @@ import {
   ToolRunner,
   toolModelOutput,
   wrapUntrustedToolOutput,
-  type ToolResultCache,
   type ToolRunnerOptions,
   type ToolSpec,
   type ToolTraceHooks,

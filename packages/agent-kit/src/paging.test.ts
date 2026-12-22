@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { slicePage, TtlLruCache } from './paging.js';
+import { slicePage } from './paging.js';
 
 test('slicePage：按页切分并给出 hasMore/nextPage/total', () => {
   const items = Array.from({ length: 12 }, (_, i) => i);
@@ -26,40 +26,5 @@ test('slicePage：空列表与越界页返回空 items、hasMore=false，total �
 test('slicePage：非法 page/pageSize 安全落到 1', () => {
   assert.deepEqual(slicePage([1, 2, 3], 0, 2).items, [1, 2]);
   assert.equal(slicePage([1, 2, 3], 0, 2).page, 1);
-});
-
-test('TtlLruCache：TTL 过期后 get 返回 undefined，重新 set 可访问', () => {
-  let now = 1_000;
-  const cache = new TtlLruCache<string, number>({ ttlMs: 100, maxEntries: 10, now: () => now });
-  cache.set('a', 1);
-  now = 1_099;
-  assert.equal(cache.get('a'), 1);
-  now = 1_100;
-  assert.equal(cache.get('a'), undefined);
-  cache.set('a', 2);
-  assert.equal(cache.get('a'), 2);
-});
-
-test('TtlLruCache：命中刷新 LRU，超出 maxEntries 淘汰最旧', () => {
-  const cache = new TtlLruCache<string, number>({ ttlMs: 1_000, maxEntries: 2 });
-  cache.set('a', 1);
-  cache.set('b', 2);
-  // 访问 a 使其成为最新，随后插入 c 应淘汰 b。
-  assert.equal(cache.get('a'), 1);
-  cache.set('c', 3);
-  assert.equal(cache.get('b'), undefined);
-  assert.equal(cache.get('a'), 1);
-  assert.equal(cache.get('c'), 3);
-  // 覆盖已有 key 不应额外挤掉其他条目。
-  cache.set('a', 10);
-  assert.equal(cache.get('a'), 10);
-  assert.equal(cache.get('c'), 3);
-});
-
-test('TtlLruCache：clear 清空所有条目', () => {
-  const cache = new TtlLruCache<string, number>({ ttlMs: 1_000, maxEntries: 2 });
-  cache.set('a', 1);
-  assert.equal(cache.get('a'), 1);
-  cache.clear();
-  assert.equal(cache.get('a'), undefined);
+  assert.equal(slicePage([1, 2, 3], 1, Number.NaN).pageSize, 1);
 });

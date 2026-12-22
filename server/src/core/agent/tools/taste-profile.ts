@@ -4,7 +4,7 @@
  */
 import { z } from 'zod';
 import { createTool } from './spec.js';
-import { sliceTextSafe } from './shared.js';
+import { sliceTextSafe } from '@ayaka-music-pipe/agent-kit';
 import type { TasteService, TasteProfile } from '../taste/index.js';
 
 const autoArtistSchema = z.object({ name: z.string(), count: z.number(), score: z.number() });

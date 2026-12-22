@@ -8,9 +8,14 @@ import { createTool } from './spec.js';
 import { z } from 'zod';
 import type { WebSearchProvider, WebSearchResult } from '../web-search/provider.js';
 import { detectSearchIntent } from '../../search/text/recency.js';
-import { sliceTextSafe, toolError } from './shared.js';
-import { slicePage, TtlLruCache } from './paging.js';
-import { createKeyedSerializer, mapWithConcurrency } from './batch.js';
+import { toolError } from './shared.js';
+import {
+  ToolResultCache,
+  createKeyedSerializer,
+  mapWithConcurrency,
+  slicePage,
+  sliceTextSafe,
+} from '@ayaka-music-pipe/agent-kit';
 
 export const WEB_SEARCH_POOL_SIZE = 20;
 export const WEB_SEARCH_PAGE_SIZE = 5;
@@ -201,8 +206,7 @@ function summarizePage(output: WebSearchPageOutput): string {
 }
 
 function createWebSearchEngine(deps: WebSearchToolDeps) {
-  const poolCache = new TtlLruCache<string, WebSearchResult[]>({
-    ttlMs: WEB_SEARCH_CACHE_TTL_MS,
+  const poolCache = new ToolResultCache<WebSearchResult[]>({
     maxEntries: WEB_SEARCH_CACHE_MAX_ENTRIES,
     ...(deps.now ? { now: deps.now } : {}),
   });
@@ -248,7 +252,7 @@ function createWebSearchEngine(deps: WebSearchToolDeps) {
               return emptyPage(page, '工具执行已取消');
             }
             pool = dedupeByUrl(raw).slice(0, WEB_SEARCH_POOL_SIZE);
-            poolCache.set(cacheKey, pool);
+            poolCache.set(cacheKey, pool, WEB_SEARCH_CACHE_TTL_MS);
           }
           const slice = slicePage(pool, page, WEB_SEARCH_PAGE_SIZE);
           return {
@@ -366,9 +370,4 @@ export function createWebSearchTools(deps: WebSearchToolDeps): WebSearchTools {
     single: createWebSearchToolSpec(engine),
     batch: createWebSearchBatchToolSpec(engine),
   };
-}
-
-/** 兼容旧调用：只创建单条 web_search 工具。 */
-export function createWebSearchTool(deps: WebSearchToolDeps) {
-  return createWebSearchTools(deps).single;
 }

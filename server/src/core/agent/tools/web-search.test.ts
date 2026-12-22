@@ -1,11 +1,14 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  createWebSearchTool,
   createWebSearchTools,
   WEB_SEARCH_BATCH_CONCURRENCY,
   WEB_SEARCH_BATCH_MAX_QUERIES,
 } from './web-search.js';
+
+function createWebSearchTool(deps: Parameters<typeof createWebSearchTools>[0]) {
+  return createWebSearchTools(deps).single;
+}
 import { ToolExecutor } from './executor.js';
 import type { WebSearchProvider, WebSearchResult } from '../web-search/provider.js';
 import { toolModelOutput, type ToolSpec } from './spec.js';

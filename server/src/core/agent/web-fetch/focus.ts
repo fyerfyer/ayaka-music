@@ -1,4 +1,5 @@
-import { DEFAULT_FETCH_MAX_CHARS, safeSlice } from './text-utils.js';
+import { sliceTextSafe } from '@ayaka-music-pipe/agent-kit';
+import { DEFAULT_FETCH_MAX_CHARS } from './text-utils.js';
 
 export interface FocusResult {
   content: string;
@@ -105,7 +106,7 @@ export function applyFocus(
   const normalized = content.replace(/\r\n?/g, '\n');
   const tokens = tokenizeFocus(focus);
   if (tokens.length === 0) {
-    const fallback = safeSlice(normalized, limit);
+    const fallback = sliceTextSafe(normalized, limit);
     return {
       content: fallback,
       totalChars: normalized.length,
@@ -205,7 +206,7 @@ export function applyFocus(
   }
 
   if (marked.size === 0) {
-    const fallback = safeSlice(normalized, limit);
+    const fallback = sliceTextSafe(normalized, limit);
     return {
       content: fallback,
       totalChars: normalized.length,
@@ -223,7 +224,7 @@ export function applyFocus(
     previous = lineIndex;
   }
   const selected = parts.join('\n').trim();
-  const contentSlice = safeSlice(selected, limit);
+  const contentSlice = sliceTextSafe(selected, limit);
   return {
     content: contentSlice,
     totalChars: selected.length,

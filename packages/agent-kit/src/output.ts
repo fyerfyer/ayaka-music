@@ -15,6 +15,17 @@ function decodeWithoutReplacement(buffer: Uint8Array): string {
     .replace(/\uFFFD+$/u, '');
 }
 
+/** 按 UTF-16 长度截断但避免把代理对（emoji/罕见汉字）切成孤立 high surrogate。 */
+export function sliceTextSafe(text: string, maxChars: number): string {
+  if (!Number.isFinite(maxChars) || maxChars <= 0) return '';
+  let end = Math.min(text.length, Math.floor(maxChars));
+  if (end > 0 && end < text.length) {
+    const last = text.charCodeAt(end - 1);
+    if (last >= 0xd800 && last <= 0xdbff) end -= 1;
+  }
+  return text.slice(0, end);
+}
+
 /** 按 UTF-8 字节截断，尽量不切坏多字节字符。 */
 export function truncateUtf8(
   text: string,

@@ -6,12 +6,7 @@ import {
   isSupportedContentType,
   parseMediaType,
 } from './decode.js';
-import type {
-  WebPageContent,
-  WebPageFetcher,
-  WebPageFetcherDeps,
-  WebPageFetcherOptions,
-} from './types.js';
+import type { WebPageFetcher, WebPageFetcherDeps } from './types.js';
 
 export type {
   WebPageContent,
@@ -39,10 +34,6 @@ function concatChunks(chunks: Uint8Array[], total: number): Uint8Array {
     offset += chunk.length;
   }
   return merged;
-}
-
-function errorMessage(err: unknown): string {
-  return err instanceof Error ? err.message : String(err);
 }
 
 function buildAbortError(signal: AbortSignal | undefined, timedOut: boolean, timeoutMs: number): Error {

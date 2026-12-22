@@ -4,6 +4,33 @@ import { z } from 'zod';
 import { createTool } from './tool.js';
 import { ToolResultCache, ToolRunner } from './executor.js';
 
+test('ToolResultCache：泛型读写、TTL 过期、LRU 淘汰与 clear', () => {
+  let now = 1_000;
+  const cache = new ToolResultCache<number>({ maxEntries: 2, now: () => now });
+  cache.set('a', 1, 100);
+  cache.set('b', 2, 1_000);
+  assert.equal(cache.get('a'), 1);
+  cache.set('c', 3, 1_000);
+  assert.equal(cache.get('b'), undefined);
+  assert.equal(cache.get('a'), 1);
+  assert.equal(cache.get('c'), 3);
+  now = 1_100;
+  assert.equal(cache.get('a'), undefined);
+  cache.set('a', 4, 1_000);
+  assert.equal(cache.get('a'), 4);
+  // 覆盖已有 key 不应额外挤掉其他条目；非正/非有限 TTL 不写入。
+  cache.set('a', 5, 1_000);
+  assert.equal(cache.get('a'), 5);
+  assert.equal(cache.get('c'), 3);
+  cache.set('d', 6, 0);
+  cache.set('e', 7, Number.NaN);
+  assert.equal(cache.get('d'), undefined);
+  assert.equal(cache.get('e'), undefined);
+  cache.clear();
+  assert.equal(cache.get('a'), undefined);
+  assert.equal(cache.get('c'), undefined);
+});
+
 test('ToolRunner：正常执行并做输出 zod 校验', async () => {
   const spec = createTool({
     id: 'echo',

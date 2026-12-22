@@ -33,15 +33,15 @@ export interface ToolRunnerOptions {
   /** TTL 缓存最大条目数（默认 200）；缓存按 LRU 淘汰，避免长进程无限增长。 */
   cacheMaxEntries?: number;
   /** 可注入共享结果缓存（跨 run/工具实例复用只读工具结果）；缺省新建进程内缓存。 */
-  cache?: ToolResultCache;
+  cache?: ToolResultCache<unknown>;
 }
 
 const DEFAULT_TIMEOUT_MS = 30_000;
 const DEFAULT_CACHE_MAX_ENTRIES = 200;
 
-/** 有界 TTL/LRU 工具结果缓存；只缓存成功输出，调用方负责在写操作后 clear。 */
-export class ToolResultCache {
-  private readonly entries = new Map<string, { expiresAt: number; value: unknown }>();
+/** 有界 TTL/LRU 缓存；可用于工具结果或分页结果池，调用方负责在写操作后 clear。 */
+export class ToolResultCache<T = unknown> {
+  private readonly entries = new Map<string, { expiresAt: number; value: T }>();
   private readonly maxEntries: number;
 
   constructor(options: { maxEntries?: number; now?: () => number } = {}) {
@@ -51,7 +51,7 @@ export class ToolResultCache {
 
   private readonly now: () => number;
 
-  get(key: string): unknown | undefined {
+  get(key: string): T | undefined {
     const entry = this.entries.get(key);
     if (!entry) return undefined;
     if (this.now() >= entry.expiresAt) {
@@ -64,7 +64,7 @@ export class ToolResultCache {
     return entry.value;
   }
 
-  set(key: string, value: unknown, ttlMs: number): void {
+  set(key: string, value: T, ttlMs: number): void {
     if (!Number.isFinite(ttlMs) || ttlMs <= 0) return;
     this.entries.delete(key);
     while (this.entries.size >= this.maxEntries) {
@@ -160,13 +160,17 @@ export class ToolRunner {
     }
 
     const timeoutMs = spec.timeoutMs ?? this.defaultTimeoutMs;
-    // AbortSignal.timeout 的定时器是 unref 的：短生命周期进程/测试里没有其它 handle 时
-    // 事件循环会先清空，超时永远不触发。用一个显式 ref 的 timer 保持循环存活到超时点。
-    const keepAlive = setTimeout(() => undefined, timeoutMs);
-    const timeoutSignal = AbortSignal.timeout(timeoutMs);
+    // 用自己持有的 ref timer 触发超时，而不是 AbortSignal.timeout（其内部 timer 是 unref 的）：
+    // 短生命周期进程/测试里没有其它 handle 时，事件循环可能在触发前退出。
+    const timeoutController = new AbortController();
+    const timeoutId = setTimeout(() => {
+      const error = new Error(`工具 ${spec.id} 执行超时（${timeoutMs}ms）`);
+      error.name = 'TimeoutError';
+      timeoutController.abort(error);
+    }, timeoutMs);
     const signal = options.abortSignal
-      ? AbortSignal.any([options.abortSignal, timeoutSignal])
-      : timeoutSignal;
+      ? AbortSignal.any([options.abortSignal, timeoutController.signal])
+      : timeoutController.signal;
 
     let onAbort: (() => void) | undefined;
     const aborted = new Promise<never>((_, reject) => {
@@ -217,7 +221,7 @@ export class ToolRunner {
       });
       throw err instanceof Error ? err : new Error(message);
     } finally {
-      clearTimeout(keepAlive);
+      clearTimeout(timeoutId);
       if (onAbort) signal.removeEventListener('abort', onAbort);
     }
   }

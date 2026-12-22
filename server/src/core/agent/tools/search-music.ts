@@ -26,8 +26,12 @@ import {
   toolError,
   type SlimMusicItem,
 } from './shared.js';
-import { slicePage, TtlLruCache } from './paging.js';
-import { createKeyedSerializer, mapWithConcurrency } from './batch.js';
+import {
+  ToolResultCache,
+  createKeyedSerializer,
+  mapWithConcurrency,
+  slicePage,
+} from '@ayaka-music-pipe/agent-kit';
 
 export const SEARCH_MUSIC_BATCH_MAX_QUERIES = 10;
 export const SEARCH_MUSIC_BATCH_CONCURRENCY = 2;
@@ -239,8 +243,7 @@ function summarizeSearchMusicPage(output: SearchMusicToolOutput): string {
 
 function createSearchMusicEngine(deps: SearchMusicDeps) {
   const now = deps.now ?? Date.now;
-  const poolCache = new TtlLruCache<string, SearchMusicPool>({
-    ttlMs: SEARCH_MUSIC_POOL_TTL_MS,
+  const poolCache = new ToolResultCache<SearchMusicPool>({
     maxEntries: SEARCH_MUSIC_POOL_MAX_ENTRIES,
     now,
   });
@@ -322,7 +325,7 @@ function createSearchMusicEngine(deps: SearchMusicDeps) {
           pool.nextUpstreamPage = upstreamPage + 1;
           pool.fetchedAt = now();
           // 只缓存成功结果；抛错时 pool 未更新，下一次调用重试同一上游页。
-          poolCache.set(poolKey, pool);
+          poolCache.set(poolKey, pool, SEARCH_MUSIC_POOL_TTL_MS);
         }
 
         const slice = slicePage(pool.items, page, pageSize);

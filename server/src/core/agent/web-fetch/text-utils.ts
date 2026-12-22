@@ -1,3 +1,4 @@
+import { sliceTextSafe } from '@ayaka-music-pipe/agent-kit';
 import { filterCssNoiseLines } from './css-noise.js';
 
 export const DEFAULT_FETCH_MAX_CHARS = 4000;
@@ -22,22 +23,8 @@ export function resolveMaxChars(value: number | undefined): number {
   return Math.min(MAX_FETCH_SOURCE_CHARS, Math.max(MIN_FETCH_MAX_CHARS, Math.floor(value)));
 }
 
-export function safeSlice(text: string, maxChars: number): string {
-  let content = text.slice(0, maxChars);
-  if (content.length > 0 && content.length < text.length) {
-    const lastCode = content.charCodeAt(content.length - 1);
-    if (lastCode >= 0xd800 && lastCode <= 0xdbff) {
-      const nextCode = text.charCodeAt(content.length);
-      if (nextCode >= 0xdc00 && nextCode <= 0xdfff) {
-        content = content.slice(0, -1);
-      }
-    }
-  }
-  return content;
-}
-
 export function truncateNormalized(text: string, maxChars: number): ExtractedContent {
-  const content = safeSlice(text, maxChars);
+  const content = sliceTextSafe(text, maxChars);
   return {
     content,
     totalChars: text.length,
@@ -57,7 +44,7 @@ export function cleanTitle(value: string | null | undefined): string | undefined
   const cleaned = cleanInlineText(value);
   if (!cleaned) return undefined;
   if (cleaned.length <= MAX_TITLE_CHARS) return cleaned;
-  return safeSlice(cleaned, MAX_TITLE_CHARS);
+  return sliceTextSafe(cleaned, MAX_TITLE_CHARS);
 }
 
 export function normalizeText(raw: string): string {

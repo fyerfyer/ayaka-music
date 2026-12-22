@@ -3,7 +3,8 @@ import type {
   WebPageContent,
   WebPageFetcherOptions,
 } from './types.js';
-import { DEFAULT_FETCH_MAX_CHARS, safeSlice } from './text-utils.js';
+import { sliceTextSafe } from '@ayaka-music-pipe/agent-kit';
+import { DEFAULT_FETCH_MAX_CHARS } from './text-utils.js';
 import { assertSafeFetchUrlShape } from './safety.js';
 
 export const TINYFISH_FETCH_ENDPOINT = 'https://api.fetch.tinyfish.ai';
@@ -132,7 +133,7 @@ export function createTinyFishWebFetchProvider(options: {
         };
         const rawText = typeof item.text === 'string' ? item.text : '';
         const limit = resolveProviderMaxChars(fetchOptions.maxChars);
-        const content = safeSlice(rawText, limit);
+        const content = sliceTextSafe(rawText, limit);
         const title = typeof item.title === 'string' ? item.title.trim() : '';
         const finalFromItem =
           typeof item.final_url === 'string' && item.final_url.trim() !== ''

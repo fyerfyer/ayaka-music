@@ -49,7 +49,7 @@ sequenceDiagram
 
 ## Tools
 
-Tools are declared as `ToolSpec` objects in `server/src/core/agent/tools/`. `registry.ts` wires dependencies; `executor.ts` wraps every spec with timeout, read-tool caching, zod output validation, error normalisation, approval policy and run-trace callbacks. The runtime-independent contract lives in [`packages/agent-kit`](../packages/agent-kit) (MIT); the server only adapts it to AI SDK `tool()`.
+Tools are declared as `ToolSpec` objects in `server/src/core/agent/tools/`. `registry.ts` wires dependencies; `executor.ts` wraps every spec with timeout, read-tool caching, zod output validation, error normalisation, approval policy and run-trace callbacks. The runtime-independent contract and reusable tool helpers live in [`packages/agent-kit`](../packages/agent-kit) (MIT): `ToolRunner`, generic `ToolResultCache<T>`, `slicePage`, `mapWithConcurrency`, `createKeyedSerializer`, `sliceTextSafe`/`truncateUtf8`, approval, context budgeting, prompt and skills. The server only adapts the contract to AI SDK `tool()` and keeps application-specific tools (including `web_search`/`web_fetch` providers, config keys and prompts) in `server/src/core/agent/`.
 
 A `ToolSpec` declares `mutates` (side effects) separately from `approval`(`never`, `always`, or a predicate). This prevents a write tool from bypassing approval by setting a flag.
 

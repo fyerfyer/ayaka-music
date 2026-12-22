@@ -133,7 +133,7 @@ export default definePlugin({
 
 AI 助手可选，需要 OpenAI 兼容端点（`ai.base_url` / `ai.api_key` / `ai.model`）。工具在 `server/src/core/agent/tools/registry.ts` 注册；多步流程与领域知识放在 `assets/skills/<name>/SKILL.md` 的 Markdown Skills（可用 `config/skills/` 覆盖）；system prompt 在 `assets/prompts/system.md`。
 
-框架无关的 ToolSpec / 执行器 / 审批 / 上下文 / Skills 基础设施在 [`packages/agent-kit`](packages/agent-kit)（MIT），已发布为 [`@ayaka-music-pipe/agent-kit`](https://www.npmjs.com/package/@ayaka-music-pipe/agent-kit)。服务端把它适配到 AI SDK `ToolLoopAgent`，自定义 runtime 也可以复用 `ToolSpec` / `ToolRunner`，不依赖 `ai`。
+框架无关的 ToolSpec / 执行器 / 结果缓存 / 分页与并发辅助件 / 文本截断 / 审批 / 上下文 / Skills 基础设施在 [`packages/agent-kit`](packages/agent-kit)（MIT），已发布为 [`@ayaka-music-pipe/agent-kit`](https://www.npmjs.com/package/@ayaka-music-pipe/agent-kit)。服务端把它适配到 AI SDK `ToolLoopAgent`，自定义 runtime 也可以复用这些能力，不依赖 `ai`。
 
 写操作默认需要审批（`agent.require_approval`）。工具调用、token 用量和耗时落 SQLite，可在运行 trace 抽屉查看。详见 [docs/agent-extension.md](docs/agent-extension.md)。
 

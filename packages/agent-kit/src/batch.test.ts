@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mapWithConcurrency } from './batch.js';
+import { createKeyedSerializer, mapWithConcurrency } from './batch.js';
 
 test('mapWithConcurrency：空数组直接返回，limit 至少为 1 且不超过任务数', async () => {
   assert.deepEqual(await mapWithConcurrency([], 2, async () => 1), []);
@@ -43,4 +43,41 @@ test('mapWithConcurrency：任务抛错后停止调度未开始任务并向上 r
   );
   // 两个 worker 同时启动 0/1；1 失败时 0 仍在途，此后不再调度 2+。
   assert.deepEqual(started.sort((a, b) => a - b), [0, 1]);
+});
+
+test('createKeyedSerializer：同 key 串行、不同 key 并行、失败后释放 key', async () => {
+  const serialize = createKeyedSerializer();
+  const events: string[] = [];
+  let releaseFirst!: () => void;
+  const first = serialize('a', async () => {
+    events.push('a1-start');
+    await new Promise<void>((resolve) => {
+      releaseFirst = resolve;
+    });
+    events.push('a1-end');
+    return 1;
+  });
+  const second = serialize('a', async () => {
+    events.push('a2');
+    return 2;
+  });
+  const other = serialize('b', async () => {
+    events.push('b');
+    return 'b';
+  });
+  assert.equal(await other, 'b');
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  assert.deepEqual(events, ['a1-start', 'b']);
+  releaseFirst();
+  assert.equal(await first, 1);
+  assert.equal(await second, 2);
+  assert.deepEqual(events, ['a1-start', 'b', 'a1-end', 'a2']);
+
+  await assert.rejects(
+    serialize('a', async () => {
+      throw new Error('boom');
+    }),
+    /boom/,
+  );
+  assert.equal(await serialize('a', async () => 'recovered'), 'recovered');
 });

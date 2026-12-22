@@ -4,6 +4,7 @@ import { z } from 'zod';
 import { createTool, toolsetHash, toolSummary } from './tool.js';
 import {
   DEFAULT_MAX_OUTPUT_BYTES,
+  sliceTextSafe,
   toolModelOutput,
   truncateUtf8,
   wrapUntrustedToolOutput,
@@ -97,6 +98,21 @@ test('truncateUtf8：按字节截断并保留合法 UTF-8', () => {
   assert.ok(Buffer.byteLength(cut, 'utf8') <= 6);
   assert.ok(!cut.includes('\uFFFD'));
   assert.equal(truncateUtf8('short', 100), 'short');
+});
+
+test('sliceTextSafe：按 UTF-16 长度截断且不拆开代理对', () => {
+  assert.equal(sliceTextSafe('abcdef', 3), 'abc');
+  assert.equal(sliceTextSafe('abcdef', 100), 'abcdef');
+  assert.equal(sliceTextSafe('abcdef', 0), '');
+  assert.equal(sliceTextSafe('abcdef', -1), '');
+  assert.equal(sliceTextSafe('abcdef', Number.NaN), '');
+  // 'a😀b'：maxChars=2 落在 high surrogate 上，应回退为 'a'。
+  assert.equal(sliceTextSafe('a😀b', 2), 'a');
+  assert.equal(sliceTextSafe('a😀b', 3), 'a😀');
+  assert.equal(sliceTextSafe('中文测试', 2), '中文');
+  const cut = sliceTextSafe('a😀b', 2);
+  assert.equal(cut.length, 1);
+  assert.ok(!/[\uD800-\uDBFF](?![\uDC00-\uDFFF])/.test(cut));
 });
 
 test('toolModelOutput：默认上限收紧为 64KB，模型侧输出按 maxOutputBytes 截断并带标记', () => {
