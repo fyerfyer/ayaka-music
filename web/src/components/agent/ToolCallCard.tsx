@@ -28,6 +28,7 @@ import {
   IconUserSearch,
   IconRss,
   IconClock,
+  IconFileText,
 } from '@tabler/icons-react';
 import { useAui, type ToolCallMessagePartProps } from '@assistant-ui/react';
 import type { ArtistItem, MusicItem } from '@ayaka-music-pipe/plugin-sdk';
@@ -79,10 +80,13 @@ const PREVIEW_ITEMS = 5;
 
 const TOOL_META: Record<string, { label: string; icon: React.ReactNode }> = {
   search_music: { label: '音乐搜索', icon: <IconSearch size={13} /> },
+  search_music_batch: { label: '批量音乐搜索', icon: <IconSearch size={13} /> },
   search_artists: { label: '歌手/频道搜索', icon: <IconUserSearch size={13} /> },
   get_artist_works: { label: '作品列表', icon: <IconListDetails size={13} /> },
   collect_tracks: { label: '候选收集', icon: <IconListNumbers size={13} /> },
   import_url: { label: '链接导入', icon: <IconLink size={13} /> },
+  web_fetch: { label: '读取网页', icon: <IconFileText size={13} /> },
+  web_search_batch: { label: '批量联网搜索', icon: <IconWorld size={13} /> },
 };
 
 function ToolCardShell({
@@ -96,7 +100,7 @@ function ToolCardShell({
 }: {
   icon: React.ReactNode;
   title: string;
-  subtitle?: string;
+  subtitle?: React.ReactNode;
   running?: boolean;
   error?: string;
   children?: React.ReactNode;
@@ -243,8 +247,26 @@ export function MusicToolCard(props: ToolCallMessagePartProps) {
     ?? (props.args as { url?: string }).url
     ?? (props.args as { title?: string }).title
     ?? ((props.args as { queries?: string[] }).queries?.join(' / ') ?? '');
-  const result = props.result as { items?: SlimMusicItem[]; error?: string; truncated?: boolean } | undefined;
+  const pageArg = (props.args as { page?: unknown }).page;
+  const subtitle =
+    typeof pageArg === 'number' && pageArg > 1
+      ? `${query}${query ? ' · ' : ''}第 ${pageArg} 页`
+      : query;
+  const result = props.result as
+    | {
+        items?: SlimMusicItem[];
+        error?: string;
+        page?: number;
+        pageSize?: number;
+        total?: number;
+        hasMore?: boolean;
+        nextPage?: number;
+        truncated?: boolean;
+      }
+    | undefined;
   const items = result?.items ?? [];
+  const page = typeof result?.page === 'number' ? result.page : undefined;
+  const hasMore = result?.hasMore === true;
   const running = !props.isError && result === undefined;
   const error = props.isError ? '工具执行失败' : result?.error;
   const [expanded, setExpanded] = useState(false);
@@ -254,17 +276,21 @@ export function MusicToolCard(props: ToolCallMessagePartProps) {
     <ToolCardShell
       icon={meta.icon}
       title={meta.label}
-      subtitle={query}
+      subtitle={subtitle}
       running={running}
       error={error}
       footer={
         items.length > 0 ? (
           <Stack gap={4}>
-            {result?.truncated && (
+            {hasMore ? (
+              <Text size="xs" c="dimmed" ta="right">
+                {page != null ? `第 ${page} 页 · 还有更多` : '还有更多'}
+              </Text>
+            ) : result?.truncated ? (
               <Text size="xs" c="dimmed" ta="right">
                 仅展示前 {items.length} 条
               </Text>
-            )}
+            ) : null}
             <TrackBatchActions items={items} />
           </Stack>
         ) : undefined
@@ -1017,8 +1043,20 @@ interface WebSearchResultItem {
 /** web_search 工具卡片：联网线索列表。 */
 export function WebSearchToolCard(props: ToolCallMessagePartProps) {
   const query = (props.args as { query?: string }).query ?? '';
-  const result = props.result as { results?: WebSearchResultItem[]; error?: string } | undefined;
+  const result = props.result as
+    | {
+        results?: WebSearchResultItem[];
+        page?: number;
+        pageSize?: number;
+        total?: number;
+        hasMore?: boolean;
+        nextPage?: number;
+        cached?: boolean;
+        error?: string;
+      }
+    | undefined;
   const results = result?.results ?? [];
+  const page = typeof result?.page === 'number' ? result.page : undefined;
   const running = !props.isError && result === undefined;
   const error = props.isError ? '工具执行失败' : result?.error;
 
@@ -1030,31 +1068,387 @@ export function WebSearchToolCard(props: ToolCallMessagePartProps) {
       running={running}
       error={error}
     >
-      {!error && results.length > 0 && (
+      {!error && (
         <Stack gap={4}>
-          {results.map((r) => (
-            <div key={r.url}>
-              <Text size="sm" lh={1.4}>
-                <a href={r.url} target="_blank" rel="noreferrer">
-                  {r.title || r.url}
-                </a>
-                {r.publishedAt && (
-                  <Badge size="xs" variant="light" color="gray" ml={6}>
-                    {r.publishedAt.slice(0, 10)}
-                  </Badge>
-                )}
-              </Text>
-              <Text size="xs" c="dimmed" lineClamp={2}>
-                {r.snippet}
-              </Text>
-            </div>
-          ))}
+          {page != null && (
+            <Group gap={6} wrap="nowrap">
+              <Badge size="xs" variant="light" color="gray">
+                第 {page} 页
+              </Badge>
+              {result?.total != null && (
+                <Text size="xs" c="dimmed">
+                  共 {result.total} 条
+                </Text>
+              )}
+              {result?.cached && (
+                <Badge size="xs" variant="light" color="blue">
+                  缓存
+                </Badge>
+              )}
+            </Group>
+          )}
+          {results.length > 0 && (
+            <Stack gap={4}>
+              {results.map((r) => (
+                <div key={r.url}>
+                  <Text size="sm" lh={1.4}>
+                    <a href={r.url} target="_blank" rel="noreferrer">
+                      {r.title || r.url}
+                    </a>
+                    {r.publishedAt && (
+                      <Badge size="xs" variant="light" color="gray" ml={6}>
+                        {r.publishedAt.slice(0, 10)}
+                      </Badge>
+                    )}
+                  </Text>
+                  <Text size="xs" c="dimmed" lineClamp={2}>
+                    {r.snippet}
+                  </Text>
+                </div>
+              ))}
+            </Stack>
+          )}
+          {result?.hasMore && (
+            <Text size="xs" c="dimmed">
+              还有更多（可继续翻页）
+            </Text>
+          )}
+          {!running && results.length === 0 && (
+            <Text size="xs" c="dimmed">
+              无结果
+            </Text>
+          )}
         </Stack>
       )}
-      {!error && !running && results.length === 0 && (
-        <Text size="xs" c="dimmed">
-          无结果
-        </Text>
+    </ToolCardShell>
+  );
+}
+
+/** 批量联网搜索工具卡片：按查询分组展示当前页线索。 */
+export function WebSearchBatchToolCard(props: ToolCallMessagePartProps) {
+  const args = props.args as { queries?: Array<{ query?: string; page?: number }> };
+  const result = props.result as
+    | {
+        results?: Array<{
+          query: string;
+          results?: WebSearchResultItem[];
+          page?: number;
+          total?: number;
+          hasMore?: boolean;
+          nextPage?: number;
+          cached?: boolean;
+          error?: string;
+        }>;
+        error?: string;
+      }
+    | undefined;
+  const groups = result?.results ?? [];
+  const queryCount = groups.length || args.queries?.length || 0;
+  const running = !props.isError && result === undefined;
+  const error = props.isError ? '工具执行失败' : result?.error;
+  const [expanded, setExpanded] = useState<Record<number, boolean>>({});
+  const visibleLimit = 2;
+
+  return (
+    <ToolCardShell
+      icon={<IconWorld size={13} />}
+      title="批量联网搜索"
+      subtitle={queryCount > 0 ? `${queryCount} 个查询` : ''}
+      running={running}
+      error={error}
+    >
+      {!error && (
+        <Stack gap={8}>
+          {groups.map((group, groupIndex) => {
+            const allResults = group.results ?? [];
+            const isExpanded = expanded[groupIndex] === true;
+            const visible = isExpanded ? allResults : allResults.slice(0, visibleLimit);
+            return (
+              <Stack key={`${group.query}:${groupIndex}`} gap={3}>
+                <Group gap={6} wrap="nowrap">
+                  <Text size="xs" fw={600} style={{ flex: 1, minWidth: 0 }} truncate>
+                    {group.query}
+                  </Text>
+                  {group.error ? (
+                    <Badge size="xs" variant="light" color="red">
+                      失败
+                    </Badge>
+                  ) : (
+                    <>
+                      {group.page != null && (
+                        <Badge size="xs" variant="light" color="gray">
+                          第 {group.page} 页
+                        </Badge>
+                      )}
+                      {group.total != null && (
+                        <Text size="xs" c="dimmed">
+                          共 {group.total} 条
+                        </Text>
+                      )}
+                      {group.hasMore && (
+                        <Badge size="xs" variant="light" color="gray">
+                          还有更多{group.nextPage != null ? `（page=${group.nextPage}）` : ''}
+                        </Badge>
+                      )}
+                      {group.cached && (
+                        <Badge size="xs" variant="light" color="blue">
+                          缓存
+                        </Badge>
+                      )}
+                    </>
+                  )}
+                </Group>
+                {group.error ? (
+                  <Text size="xs" c="red">
+                    {group.error}
+                  </Text>
+                ) : (
+                  <>
+                    {visible.map((r) => (
+                      <div key={r.url}>
+                        <Text size="sm" lh={1.35}>
+                          <a href={r.url} target="_blank" rel="noreferrer">
+                            {r.title || r.url}
+                          </a>
+                          {r.publishedAt && (
+                            <Badge size="xs" variant="light" color="gray" ml={6}>
+                              {r.publishedAt.slice(0, 10)}
+                            </Badge>
+                          )}
+                        </Text>
+                        <Text size="xs" c="dimmed" lineClamp={2}>
+                          {r.snippet}
+                        </Text>
+                      </div>
+                    ))}
+                    {allResults.length > visibleLimit && (
+                      <Button
+                        size="compact-xs"
+                        variant="subtle"
+                        style={{ alignSelf: 'flex-start' }}
+                        onClick={() =>
+                          setExpanded((prev) => ({ ...prev, [groupIndex]: !isExpanded }))
+                        }
+                      >
+                        {isExpanded ? '收起' : `展开全部 ${allResults.length} 条`}
+                      </Button>
+                    )}
+                    {!running && allResults.length === 0 && (
+                      <Text size="xs" c="dimmed">
+                        无结果
+                      </Text>
+                    )}
+                  </>
+                )}
+              </Stack>
+            );
+          })}
+          {!running && groups.length === 0 && (
+            <Text size="xs" c="dimmed">
+              无结果
+            </Text>
+          )}
+        </Stack>
+      )}
+    </ToolCardShell>
+  );
+}
+
+/** 批量音乐搜索工具卡片：按查询分组展示当前页条目（每组默认折叠到前几条）。 */
+export function MusicBatchToolCard(props: ToolCallMessagePartProps) {
+  const args = props.args as { queries?: Array<{ query?: string; page?: number }> };
+  const result = props.result as
+    | {
+        results?: Array<{
+          query: string;
+          items?: SlimMusicItem[];
+          page?: number;
+          hasMore?: boolean;
+          error?: string;
+        }>;
+        error?: string;
+      }
+    | undefined;
+  const groups = result?.results ?? [];
+  const queryCount = groups.length || args.queries?.length || 0;
+  const running = !props.isError && result === undefined;
+  const error = props.isError ? '工具执行失败' : result?.error;
+  const [expanded, setExpanded] = useState<Record<number, boolean>>({});
+  const visibleLimit = 3;
+
+  return (
+    <ToolCardShell
+      icon={<IconSearch size={13} />}
+      title="批量音乐搜索"
+      subtitle={queryCount > 0 ? `${queryCount} 个查询` : ''}
+      running={running}
+      error={error}
+    >
+      {!error && (
+        <Stack gap={8}>
+          {groups.map((group, groupIndex) => {
+            const allItems = group.items ?? [];
+            const isExpanded = expanded[groupIndex] === true;
+            const visible = isExpanded ? allItems : allItems.slice(0, visibleLimit);
+            return (
+              <Stack key={`${group.query}:${groupIndex}`} gap={3}>
+                <Group gap={6} wrap="nowrap">
+                  <Text size="xs" fw={600} style={{ flex: 1, minWidth: 0 }} truncate>
+                    {group.query}
+                  </Text>
+                  {group.error ? (
+                    <Badge size="xs" variant="light" color="red">
+                      失败
+                    </Badge>
+                  ) : (
+                    group.page != null && (
+                      <Badge size="xs" variant="light" color="gray">
+                        第 {group.page} 页{group.hasMore ? ' · 还有更多' : ''}
+                      </Badge>
+                    )
+                  )}
+                </Group>
+                {group.error ? (
+                  <Text size="xs" c="red">
+                    {group.error}
+                  </Text>
+                ) : (
+                  <>
+                    {visible.map((item, itemIndex) => (
+                      <TrackListItem
+                        key={`${groupIndex}:${item.platform}:${item.id}:${itemIndex}`}
+                        item={item as MusicItem}
+                        compact
+                      />
+                    ))}
+                    {allItems.length > visibleLimit && (
+                      <Button
+                        size="compact-xs"
+                        variant="subtle"
+                        style={{ alignSelf: 'flex-start' }}
+                        onClick={() =>
+                          setExpanded((prev) => ({ ...prev, [groupIndex]: !isExpanded }))
+                        }
+                      >
+                        {isExpanded ? '收起' : `展开全部 ${allItems.length} 条`}
+                      </Button>
+                    )}
+                    {!running && allItems.length === 0 && (
+                      <Text size="xs" c="dimmed">
+                        无结果
+                      </Text>
+                    )}
+                  </>
+                )}
+              </Stack>
+            );
+          })}
+          {!running && groups.length === 0 && (
+            <Text size="xs" c="dimmed">
+              无结果
+            </Text>
+          )}
+        </Stack>
+      )}
+    </ToolCardShell>
+  );
+}
+
+/** web_fetch 工具卡片：读取到的网页标题/URL/正文预览。 */
+export function WebFetchToolCard(props: ToolCallMessagePartProps) {
+  const args = props.args as { url?: string; maxChars?: number };
+  const result = props.result as
+    | {
+        url?: string;
+        finalUrl?: string;
+        status?: number;
+        title?: string;
+        content?: string;
+        totalChars?: number;
+        truncated?: boolean;
+        error?: string;
+      }
+    | undefined;
+  const running = !props.isError && result === undefined;
+  const error = props.isError ? '工具执行失败' : result?.error;
+  const content = result?.content ?? '';
+  const [expanded, setExpanded] = useState(false);
+  const previewLimit = 1200;
+  const visibleContent =
+    expanded || content.length <= previewLimit
+      ? content
+      : `${content.slice(0, previewLimit)}…`;
+  const displayUrl = result?.finalUrl ?? result?.url ?? args.url ?? '';
+  // 只有成功读取且经服务端校验的 finalUrl 才可点击；失败/运行中只显示纯文本，避免 javascript: 等链接协议注入。
+  const safeUrl =
+    result !== undefined &&
+    !result.error &&
+    typeof result.finalUrl === 'string' &&
+    /^https?:\/\//i.test(result.finalUrl)
+      ? result.finalUrl
+      : null;
+  const title = result?.title?.trim() || '网页读取';
+
+  return (
+    <ToolCardShell
+      icon={<IconFileText size={13} />}
+      title={title}
+      subtitle={
+        safeUrl ? (
+          <a href={safeUrl} target="_blank" rel="noreferrer">
+            {safeUrl}
+          </a>
+        ) : (
+          displayUrl
+        )
+      }
+      running={running}
+      error={error}
+    >
+      {!error && result !== undefined && (
+        <Stack gap={4}>
+          <Group gap={6} wrap="nowrap">
+            {result.status != null && (
+              <Badge size="xs" variant="light" color="gray">
+                HTTP {result.status}
+              </Badge>
+            )}
+            {result.totalChars != null && (
+              <Text size="xs" c="dimmed">
+                共 {result.totalChars} 字符
+              </Text>
+            )}
+            {result.truncated && (
+              <Badge size="xs" variant="light" color="yellow">
+                已截断
+              </Badge>
+            )}
+          </Group>
+          {content ? (
+            <>
+              <Text
+                size="xs"
+                style={{ whiteSpace: 'pre-wrap', wordBreak: 'break-word', lineHeight: 1.45 }}
+              >
+                {visibleContent}
+              </Text>
+              {content.length > previewLimit && (
+                <Button
+                  size="compact-xs"
+                  variant="subtle"
+                  style={{ alignSelf: 'flex-start' }}
+                  onClick={() => setExpanded((value) => !value)}
+                >
+                  {expanded ? '收起正文' : `展开全文（${content.length} 字）`}
+                </Button>
+              )}
+            </>
+          ) : (
+            <Text size="xs" c="dimmed">
+              （正文为空）
+            </Text>
+          )}
+        </Stack>
       )}
     </ToolCardShell>
   );

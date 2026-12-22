@@ -3,7 +3,8 @@
  * 只做观测，不改变 run 行为；任何写库失败都吞掉，绝不影响对话。
  */
 import { getLogger } from '../../logging.js';
-import type { RunStore, RunStatus, UsageLike } from './store.js';
+import type { CompactionEvent } from '../context/compactor.js';
+import type { RunStore, RunStatus, StartRunInput, UsageLike } from './store.js';
 
 const log = getLogger('agent-trace');
 
@@ -16,13 +17,26 @@ interface StepLike {
 interface ToolEventLike {
   toolCall: { toolCallId: string; toolName: string; input?: unknown };
   toolExecutionMs?: number;
-  toolOutput?: { type?: string; error?: unknown };
+  toolOutput?: { type?: string; error?: unknown; output?: unknown };
+}
+
+function safeJsonBytes(value: unknown): number | null {
+  if (value === undefined) return null;
+  try {
+    return Buffer.byteLength(JSON.stringify(value) ?? '', 'utf8');
+  } catch {
+    return null;
+  }
 }
 
 export class RunRecorder {
   private stepIndex = 0;
   private modelStartedAt = 0;
   private readonly toolStarts = new Map<string, { at: number; input: unknown }>();
+  private readonly toolMetrics = new Map<
+    string,
+    { outputBytes?: number; modelOutputBytes?: number }
+  >();
   private finished = false;
 
   constructor(
@@ -33,12 +47,20 @@ export class RunRecorder {
       model: string;
       promptVersion: string;
       toolsetHash: string;
+      contextBudget?: StartRunInput['contextBudget'];
     },
   ) {}
 
   start(): void {
     try {
-      this.store?.start({ id: this.input.runId, ...this.input });
+      this.store?.start({
+        id: this.input.runId,
+        threadId: this.input.threadId,
+        model: this.input.model,
+        promptVersion: this.input.promptVersion,
+        toolsetHash: this.input.toolsetHash,
+        ...(this.input.contextBudget ? { contextBudget: this.input.contextBudget } : {}),
+      });
     } catch (err) {
       log.warn({ err, runId: this.input.runId }, 'run trace 写入失败');
     }
@@ -69,10 +91,22 @@ export class RunRecorder {
     this.toolStarts.set(event.toolCall.toolCallId, { at: Date.now(), input: event.toolCall.input });
   }
 
+  recordToolMetrics(
+    toolCallId: string,
+    metrics: { outputBytes?: number; modelOutputBytes?: number },
+  ): void {
+    const prev = this.toolMetrics.get(toolCallId) ?? {};
+    this.toolMetrics.set(toolCallId, { ...prev, ...metrics });
+  }
+
   toolEnd(event: ToolEventLike): void {
     const start = this.toolStarts.get(event.toolCall.toolCallId);
     this.toolStarts.delete(event.toolCall.toolCallId);
+    const metrics = this.toolMetrics.get(event.toolCall.toolCallId);
+    this.toolMetrics.delete(event.toolCall.toolCallId);
     const isError = event.toolOutput?.type === 'tool-error';
+    const outputBytes =
+      metrics?.outputBytes ?? safeJsonBytes(event.toolOutput?.output) ?? null;
     try {
       this.store?.addStep({
         runId: this.input.runId,
@@ -81,6 +115,8 @@ export class RunRecorder {
         name: event.toolCall.toolName,
         status: isError ? 'error' : 'ok',
         latencyMs: event.toolExecutionMs ?? (start ? Date.now() - start.at : undefined),
+        outputBytes,
+        modelOutputBytes: metrics?.modelOutputBytes ?? null,
         error: isError && event.toolOutput?.error ? String(event.toolOutput.error) : null,
         detail: { input: start?.input },
       });
@@ -95,6 +131,23 @@ export class RunRecorder {
       this.store?.setLastInputTokens(this.input.runId, finalStepUsage?.inputTokens);
     } catch (err) {
       log.warn({ err, runId: this.input.runId }, 'run usage 写入失败');
+    }
+  }
+
+  compaction(event: CompactionEvent): void {
+    const validationErrors = event.validationErrors ?? [];
+    try {
+      this.store?.addStep({
+        runId: this.input.runId,
+        stepIndex: this.stepIndex++,
+        type: 'compaction',
+        name: event.stage,
+        status: validationErrors.length > 0 ? 'error' : 'ok',
+        error: validationErrors.length > 0 ? validationErrors.join('; ') : null,
+        detail: event,
+      });
+    } catch (err) {
+      log.warn({ err, runId: this.input.runId }, 'compaction step trace 写入失败');
     }
   }
 

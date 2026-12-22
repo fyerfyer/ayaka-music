@@ -36,6 +36,7 @@ export type {
   AlignModel,
   AlignDevice,
   LyricsIdentityMode,
+  WebFetchProviderId,
 } from './resolve.js';
 
 /** 启动/测试用：显式加载配置文件（不传路径则读 AYAKA_CONFIG / <repo>/config/ayaka.yaml）。 */

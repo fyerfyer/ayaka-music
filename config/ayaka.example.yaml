@@ -95,8 +95,8 @@ agent:
   max_steps: 50                   # 单轮 ToolLoopAgent 步数上限（1–50；达到上限会强制总结）
   require_approval: true          # 写工具（建歌单/入队/下载等）先审批
   context:
-    budget_tokens: 0              # 0 = 自动（上一轮 provider input_tokens 反馈压缩）
-    window_tokens: 0              # 0 = 自动读取 provider /models
+    budget_tokens: 0              # 0 = 自动（按模型窗口预留 15%/至少 16k；探测失败回退 128k；改写收益≥20% 才压缩）
+    window_tokens: 0              # 0 = 自动读取 provider /models；仅作硬上限（85%）
   skills:
     dirs:
       - ../assets/skills          # 内置文档资产；相对本文件目录
@@ -115,8 +115,11 @@ agent:
     timeout_ms: 6000              # 单个外部 provider 超时
     cache_ttl_hours: 168          # 外部 provider 磁盘缓存（7 天）
   websearch:
-    provider: tavily
-    api_key: ${AYAKA_WEBSEARCH_API_KEY}
+    provider: tavily               # tavily | tinyfish
+    api_key: ${AYAKA_WEBSEARCH_API_KEY}  # TinyFish 可改为 ${TINYFISH_API_KEY}
+  webfetch:
+    provider: local                # local | auto | tinyfish；auto 本地失败/空正文回退 TinyFish
+    api_key: ${TINYFISH_API_KEY}
 
 ai:
   base_url: https://api.deepseek.com

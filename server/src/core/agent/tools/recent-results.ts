@@ -5,7 +5,12 @@
  */
 import type { MusicItem } from '@ayaka-music-pipe/plugin-sdk';
 
-const MAX_ENTRIES = 500;
+/**
+ * 完整目录任务里 20+ 次 search_music（每次上游 30 条）就会超过 500 条，
+ * 早期作品条目会被淘汰，导致 present_recommendations 无法还原（实测 HULOTTE 会话移除 4 条）。
+ * 2000 条在内存中仅数 MB，足够覆盖单轮/多轮完整目录任务。
+ */
+const MAX_ENTRIES = 2000;
 
 const cache = new Map<string, MusicItem>();
 

@@ -4,6 +4,7 @@
  */
 import { z } from 'zod';
 import { createTool } from './spec.js';
+import { sliceTextSafe } from './shared.js';
 import type { TasteService, TasteProfile } from '../taste/index.js';
 
 const autoArtistSchema = z.object({ name: z.string(), count: z.number(), score: z.number() });
@@ -59,9 +60,9 @@ function toOutput(profile: TasteProfile, detail: 'brief' | 'full') {
     explorationRatio: profile.explorationRatio,
     maxPerArtist: profile.maxPerArtist,
     manual: {
-      profile: detail === 'full' ? profile.manual.profile : profile.manual.profile.slice(0, 1_200),
-      artists: detail === 'full' ? profile.manual.artists : profile.manual.artists.slice(0, 1_200),
-      scenes: detail === 'full' ? profile.manual.scenes : profile.manual.scenes.slice(0, 1_200),
+      profile: detail === 'full' ? profile.manual.profile : sliceTextSafe(profile.manual.profile, 1_200),
+      artists: detail === 'full' ? profile.manual.artists : sliceTextSafe(profile.manual.artists, 1_200),
+      scenes: detail === 'full' ? profile.manual.scenes : sliceTextSafe(profile.manual.scenes, 1_200),
       files: profile.manual.files,
     },
     auto: profile.auto,
@@ -103,6 +104,7 @@ export function createTasteProfileTool(deps: TasteProfileDeps) {
       auto: autoSchema,
     }),
     timeoutMs: 5_000,
+    cacheTtlMs: 60_000,
     execute: async (input) => toOutput(deps.taste.get(), input.detail),
     toModelOutput: ({ output }) => {
       const lines = [
@@ -132,9 +134,14 @@ export function createTasteProfileTool(deps: TasteProfileDeps) {
         output.auto.audio.likedStyles.length > 0
           ? `点赞曲风格：${output.auto.audio.likedStyles.slice(0, 6).join(' / ')}`
           : '',
-        output.manual.profile ? `档案全文（节选）：\n${output.manual.profile.slice(0, 1_600)}` : '',
+        output.manual.profile ? `档案全文（节选）：\n${sliceTextSafe(output.manual.profile, 1_600)}` : '',
       ];
       return { type: 'text', value: lines.filter(Boolean).join('\n') };
+    },
+    summarize: (output) => {
+      const chars =
+        output.manual.profile.length + output.manual.artists.length + output.manual.scenes.length;
+      return `品味档案（${chars} 字）`;
     },
   });
 }

@@ -14,6 +14,7 @@ import type {
 import type { ToolSpec } from './spec.js';
 import { createTool } from './spec.js';
 import {
+  STATE_TOOL_CACHE_TTL_MS,
   formatUnixDate,
   slimMusicItem,
   slimMusicItemSchema,
@@ -579,6 +580,8 @@ export function createLibraryTool(deps: LibraryToolDeps): ToolSpec {
     inputSchema,
     outputSchema,
     timeoutMs: 10_000,
+    cacheTtlMs: STATE_TOOL_CACHE_TTL_MS,
+    maxOutputBytes: 8 * 1024,
     execute: async (input): Promise<LibraryToolOutput> => {
       try {
         if (input.action === 'overview') return overviewOutput(deps);

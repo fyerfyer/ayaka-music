@@ -146,6 +146,93 @@ test('RunRecorder：model/tool step 与 usage 落库，finish 幂等', () => {
   }
 });
 
+test('RunStore/Recorder：cache/reasoning/预算字段、工具字节与 compaction step', () => {
+  const { db, thread, runs } = make();
+  try {
+    const recorder = new RunRecorder(runs, {
+      runId: 'run-context',
+      threadId: thread.id,
+      model: 'deepseek-flash',
+      promptVersion: 'v1',
+      toolsetHash: 't1',
+      contextBudget: { workingBudget: 40_000, hardWindow: 1_048_576, source: 'default-budget' },
+    });
+    recorder.start();
+    recorder.modelStepStart();
+    recorder.modelStepEnd({
+      usage: {
+        inputTokens: 31_000,
+        outputTokens: 800,
+        totalTokens: 31_800,
+        inputTokenDetails: { cacheReadTokens: 24_000, noCacheTokens: 7_000 },
+        outputTokenDetails: { reasoningTokens: 300, textTokens: 500 },
+      },
+      text: 'tool call',
+      finishReason: 'tool-calls',
+    });
+    recorder.compaction({
+      stage: 'trim-tools',
+      trigger: 'step',
+      lastInputTokens: 31_000,
+      workingBudgetTokens: 40_000,
+      triggerTokens: 30_000,
+      hardLimitTokens: 891_289,
+      compressedToolResults: 2,
+      droppedMessages: 0,
+      keptRecentExchanges: 2,
+      summaryChars: 0,
+    });
+    recorder.toolStart({ toolCall: { toolCallId: 't-c1', toolName: 'search_music', input: { query: 'q' } } });
+    recorder.recordToolMetrics('t-c1', { outputBytes: 8_000, modelOutputBytes: 1_200 });
+    recorder.toolEnd({
+      toolCall: { toolCallId: 't-c1', toolName: 'search_music', input: { query: 'q' } },
+      toolExecutionMs: 10,
+      toolOutput: { type: 'tool-result', output: { items: [] } },
+    });
+    recorder.addUsage(
+      {
+        inputTokens: 31_000,
+        outputTokens: 800,
+        totalTokens: 31_800,
+        inputTokenDetails: { cacheReadTokens: 24_000 },
+        outputTokenDetails: { reasoningTokens: 300 },
+      },
+      {
+        inputTokens: 31_000,
+        outputTokens: 800,
+        totalTokens: 31_800,
+        inputTokenDetails: { cacheReadTokens: 24_000 },
+        outputTokenDetails: { reasoningTokens: 300 },
+      },
+    );
+    recorder.finish('completed');
+
+    const trace = runs.getTrace('run-context')!;
+    assert.equal(trace.run.context_budget_tokens, 40_000);
+    assert.equal(trace.run.context_window_tokens, 1_048_576);
+    assert.equal(trace.run.context_budget_source, 'default-budget');
+    assert.equal(trace.run.cache_read_tokens, 24_000);
+    assert.equal(trace.run.reasoning_tokens, 300);
+    assert.equal(trace.run.last_input_tokens, 31_000);
+    assert.equal(trace.run.model_calls, 1);
+    assert.equal(trace.run.tool_calls, 1);
+    assert.equal(trace.run.compaction_count, 1);
+    const model = trace.steps.find((step) => step.type === 'model')!;
+    assert.equal(model.input_tokens, 31_000);
+    assert.equal(model.cache_read_tokens, 24_000);
+    assert.equal(model.reasoning_tokens, 300);
+    const tool = trace.steps.find((step) => step.type === 'tool')!;
+    assert.equal(tool.output_bytes, 8_000);
+    assert.equal(tool.model_output_bytes, 1_200);
+    const compaction = trace.steps.find((step) => step.type === 'compaction')!;
+    assert.equal(compaction.status, 'ok');
+    assert.equal(compaction.name, 'trim-tools');
+    assert.equal(JSON.parse(compaction.detail!).lastInputTokens, 31_000);
+  } finally {
+    db.close();
+  }
+});
+
 test('RunRecorder：tool error 落 status=error 与错误信息', () => {
   const { db, thread, runs } = make();
   try {

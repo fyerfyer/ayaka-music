@@ -20,7 +20,7 @@ import {
 } from '../../search/text/work.js';
 import { textSimilarity } from '../../search/text/similarity.js';
 import { createTool } from './spec.js';
-import { slimMusicItemSchema } from './shared.js';
+import { READ_TOOL_CACHE_TTL_MS, slimMusicItemSchema } from './shared.js';
 
 const queryListSchema = z.array(z.string().min(1)).min(1).max(10);
 
@@ -283,6 +283,8 @@ export function createCollectTracksTool(deps: CollectTracksDeps) {
     inputSchema,
     outputSchema,
     timeoutMs: 60_000,
+    cacheTtlMs: READ_TOOL_CACHE_TTL_MS,
+    maxOutputBytes: 10 * 1024,
     execute: async (input, options: { abortSignal?: AbortSignal } = {}) => {
       const startedAt = Date.now();
       const filters = {

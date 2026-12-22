@@ -36,6 +36,7 @@ import {
   FallbackToolCard,
   LibraryToolCard,
   ListenbrainzSimilarToolCard,
+  MusicBatchToolCard,
   MusicToolCard,
   RecommendationsCard,
   SeasonToolCard,
@@ -43,6 +44,8 @@ import {
   SubscriptionCandidatesCard,
   SubscriptionsToolCard,
   TasteProfileToolCard,
+  WebFetchToolCard,
+  WebSearchBatchToolCard,
   WebSearchToolCard,
 } from './ToolCallCard';
 import { MarkdownText } from './MarkdownText';
@@ -354,6 +357,7 @@ const AssistantMessageView = memo(function AssistantMessageView() {
               tools: {
                 by_name: {
                   search_music: MusicToolCard,
+                  search_music_batch: MusicBatchToolCard,
                   search_artists: ArtistSearchToolCard,
                   get_artist_works: MusicToolCard,
                   analyze_track: AnalyzeTrackToolCard,
@@ -363,6 +367,8 @@ const AssistantMessageView = memo(function AssistantMessageView() {
                   import_url: MusicToolCard,
                   load_skill: SkillToolCard,
                   web_search: WebSearchToolCard,
+                  web_search_batch: WebSearchBatchToolCard,
+                  web_fetch: WebFetchToolCard,
                   listenbrainz_similar: ListenbrainzSimilarToolCard,
                   external_search: ExternalSearchToolCard,
                   discover_anime_season: SeasonToolCard,

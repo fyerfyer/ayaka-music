@@ -95,7 +95,7 @@ export function registerLyricRoutes(
     return lyrics.searchManual(platform, id, title, artist);
   });
 
-  // 手动网页搜索原曲：Tavily 搜索 + LLM 提取候选（用户显式触发，不走自动链路）
+  // 手动网页搜索原曲：配置的 web_search provider 搜索 + LLM 提取候选（用户显式触发，不走自动链路）
   app.post('/api/lyrics/web-search', async (req) => {
     const { platform, id, query } = webSearchBodySchema.parse(req.body);
     return lyrics.searchWebOriginal(platform, id, query);

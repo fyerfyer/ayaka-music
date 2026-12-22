@@ -26,3 +26,32 @@ test('公开默认值：Jev/音频画像默认关闭，术曲偏好默认不强�
   assert.equal(config.lyrics.cross_source.enabled, true);
   assert.equal(config.local.lyrics_batch.cross_source, false);
 });
+
+test('agent.websearch.provider：默认 tavily，接受 tinyfish，拒绝未知 provider', () => {
+  assert.equal(parsedConfigSchema.parse({}).agent.websearch.provider, 'tavily');
+  assert.equal(
+    parsedConfigSchema.parse({ agent: { websearch: { provider: 'tinyfish', api_key: 'k' } } }).agent.websearch
+      .provider,
+    'tinyfish',
+  );
+  assert.equal(
+    parsedConfigSchema.safeParse({ agent: { websearch: { provider: 'brave' } } }).success,
+    false,
+  );
+});
+
+test('agent.webfetch.provider：默认 local，接受 auto/tinyfish，拒绝未知 provider', () => {
+  const defaults = parsedConfigSchema.parse({});
+  assert.equal(defaults.agent.webfetch.provider, 'local');
+  assert.equal(defaults.agent.webfetch.api_key, '');
+  for (const provider of ['local', 'auto', 'tinyfish']) {
+    assert.equal(
+      parsedConfigSchema.parse({ agent: { webfetch: { provider } } }).agent.webfetch.provider,
+      provider,
+    );
+  }
+  assert.equal(
+    parsedConfigSchema.safeParse({ agent: { webfetch: { provider: 'tavily' } } }).success,
+    false,
+  );
+});

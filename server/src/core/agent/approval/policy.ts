@@ -9,7 +9,7 @@ import {
   type ToolSpec,
 } from '@ayaka-music-pipe/agent-kit';
 
-export type AgentToolApproval = ToolApprovalConfiguration<ToolSet, never>;
+export type AgentToolApproval = ToolApprovalConfiguration<ToolSet, Record<string, unknown>>;
 
 export function buildToolApproval(
   specs: ToolSpec[],

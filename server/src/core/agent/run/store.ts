@@ -11,7 +11,7 @@ export type RunStatus =
   | 'incomplete'
   | 'aborted'
   | 'failed';
-export type StepType = 'model' | 'tool';
+export type StepType = 'model' | 'tool' | 'compaction';
 export type StepStatus = 'ok' | 'error' | 'pending';
 
 export interface AgentRunRow {
@@ -28,8 +28,16 @@ export interface AgentRunRow {
   input_tokens: number | null;
   output_tokens: number | null;
   total_tokens: number | null;
+  cache_read_tokens: number | null;
+  reasoning_tokens: number | null;
   /** 最后一个 step 的 input_tokens（下一轮上下文预算的唯一依据）。 */
   last_input_tokens: number | null;
+  context_budget_tokens: number | null;
+  context_window_tokens: number | null;
+  context_budget_source: string | null;
+  model_calls: number;
+  tool_calls: number;
+  compaction_count: number;
   error: string | null;
 }
 
@@ -43,14 +51,31 @@ export interface AgentStepRow {
   latency_ms: number | null;
   input_tokens: number | null;
   output_tokens: number | null;
+  cache_read_tokens: number | null;
+  reasoning_tokens: number | null;
+  output_bytes: number | null;
+  model_output_bytes: number | null;
   error: string | null;
   detail: string | null;
+}
+
+export interface UsageTokenDetails {
+  noCacheTokens?: number | null;
+  cacheReadTokens?: number | null;
+  cacheWriteTokens?: number | null;
+}
+
+export interface OutputTokenDetails {
+  textTokens?: number | null;
+  reasoningTokens?: number | null;
 }
 
 export interface UsageLike {
   inputTokens?: number | null;
   outputTokens?: number | null;
   totalTokens?: number | null;
+  inputTokenDetails?: UsageTokenDetails | null;
+  outputTokenDetails?: OutputTokenDetails | null;
 }
 
 export interface StartRunInput {
@@ -59,6 +84,11 @@ export interface StartRunInput {
   model: string;
   promptVersion: string;
   toolsetHash: string;
+  contextBudget?: {
+    workingBudget: number;
+    hardWindow: number | null;
+    source: string;
+  };
 }
 
 export class RunStore {
@@ -69,10 +99,16 @@ export class RunStore {
   }
 
   private prepare() {
+    const runCounts = `
+      (SELECT COUNT(*) FROM agent_steps s WHERE s.run_id = r.id AND s.type = 'model') AS model_calls,
+      (SELECT COUNT(*) FROM agent_steps s WHERE s.run_id = r.id AND s.type = 'tool') AS tool_calls,
+      (SELECT COUNT(*) FROM agent_steps s WHERE s.run_id = r.id AND s.type = 'compaction') AS compaction_count`;
     return {
       insertRun: this.db.prepare(
-        `INSERT INTO agent_runs (id, thread_id, status, model, prompt_version, toolset_hash)
-         VALUES (?, ?, 'running', ?, ?, ?)`,
+        `INSERT INTO agent_runs
+           (id, thread_id, status, model, prompt_version, toolset_hash,
+            context_budget_tokens, context_window_tokens, context_budget_source)
+         VALUES (?, ?, 'running', ?, ?, ?, ?, ?, ?)`,
       ),
       finishRun: this.db.prepare(
         `UPDATE agent_runs SET status = ?, finished_at = datetime('now'),
@@ -86,7 +122,15 @@ export class RunStore {
         `UPDATE agent_runs SET
            input_tokens = COALESCE(input_tokens, 0) + ?,
            output_tokens = COALESCE(output_tokens, 0) + ?,
-           total_tokens = COALESCE(total_tokens, 0) + ?
+           total_tokens = COALESCE(total_tokens, 0) + ?,
+           cache_read_tokens = CASE
+             WHEN ? IS NULL THEN cache_read_tokens
+             ELSE COALESCE(cache_read_tokens, 0) + ?
+           END,
+           reasoning_tokens = CASE
+             WHEN ? IS NULL THEN reasoning_tokens
+             ELSE COALESCE(reasoning_tokens, 0) + ?
+           END
          WHERE id = ?`,
       ),
       setLastInputTokens: this.db.prepare(
@@ -97,8 +141,9 @@ export class RunStore {
       ),
       insertStep: this.db.prepare(
         `INSERT INTO agent_steps
-           (run_id, step_index, type, name, status, latency_ms, input_tokens, output_tokens, error, detail)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+           (run_id, step_index, type, name, status, latency_ms, input_tokens, output_tokens,
+            cache_read_tokens, reasoning_tokens, output_bytes, model_output_bytes, error, detail)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       ),
       abortStaleRuns: this.db.prepare(
         `UPDATE agent_runs
@@ -106,9 +151,14 @@ export class RunStore {
          WHERE status = 'running'`,
       ),
       listRuns: this.db.prepare(
-        `SELECT * FROM agent_runs WHERE thread_id = ? ORDER BY started_at DESC, rowid DESC LIMIT ?`,
+        `SELECT r.*, ${runCounts}
+         FROM agent_runs r
+         WHERE r.thread_id = ?
+         ORDER BY r.started_at DESC, r.rowid DESC LIMIT ?`,
       ),
-      getRun: this.db.prepare(`SELECT * FROM agent_runs WHERE id = ?`),
+      getRun: this.db.prepare(
+        `SELECT r.*, ${runCounts} FROM agent_runs r WHERE r.id = ?`,
+      ),
       listSteps: this.db.prepare(
         `SELECT * FROM agent_steps WHERE run_id = ? ORDER BY step_index, id`,
       ),
@@ -122,6 +172,9 @@ export class RunStore {
       input.model,
       input.promptVersion,
       input.toolsetHash,
+      input.contextBudget?.workingBudget ?? null,
+      input.contextBudget?.hardWindow ?? null,
+      input.contextBudget?.source ?? null,
     );
   }
 
@@ -130,8 +183,19 @@ export class RunStore {
     const input = usage.inputTokens ?? 0;
     const output = usage.outputTokens ?? 0;
     const total = usage.totalTokens ?? input + output;
-    if (input === 0 && output === 0 && total === 0) return;
-    this.stmts.updateUsage.run(input, output, total, runId);
+    const cached = usage.inputTokenDetails?.cacheReadTokens ?? null;
+    const reasoning = usage.outputTokenDetails?.reasoningTokens ?? null;
+    if (input === 0 && output === 0 && total === 0 && cached === null && reasoning === null) return;
+    this.stmts.updateUsage.run(
+      input,
+      output,
+      total,
+      cached,
+      cached,
+      reasoning,
+      reasoning,
+      runId,
+    );
   }
 
   /**
@@ -152,6 +216,8 @@ export class RunStore {
     status: StepStatus;
     latencyMs?: number;
     usage?: UsageLike | null;
+    outputBytes?: number | null;
+    modelOutputBytes?: number | null;
     error?: string | null;
     detail?: unknown;
   }): void {
@@ -172,6 +238,10 @@ export class RunStore {
       input.latencyMs ?? null,
       input.usage?.inputTokens ?? null,
       input.usage?.outputTokens ?? null,
+      input.usage?.inputTokenDetails?.cacheReadTokens ?? null,
+      input.usage?.outputTokenDetails?.reasoningTokens ?? null,
+      input.outputBytes ?? null,
+      input.modelOutputBytes ?? null,
       input.error ?? null,
       detail,
     );

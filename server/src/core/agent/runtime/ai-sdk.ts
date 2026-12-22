@@ -12,6 +12,7 @@ import {
   type LanguageModel,
   type OnToolExecutionEndCallback,
   type OnToolExecutionStartCallback,
+  type PrepareStepFunction,
   type StreamTextOnErrorCallback,
   type ToolSet,
   type ToolInputRefinement,
@@ -34,6 +35,7 @@ export interface BuildAgentInput {
   tools: ToolSet;
   maxSteps: number;
   toolChoice?: 'auto' | 'none' | 'required';
+  prepareStep?: PrepareStepFunction<ToolSet>;
   toolApproval?: AgentToolApproval;
   /** 写工具输入在审批/执行前用服务端索引补全展示元数据。 */
   refineToolInput?: ToolInputRefinement<ToolSet>;
@@ -42,15 +44,16 @@ export interface BuildAgentInput {
   callbacks?: AgentRuntimeCallbacks;
 }
 
-export function buildAgent(input: BuildAgentInput) {
+export function buildAgent(input: BuildAgentInput): ToolLoopAgent<never, ToolSet> {
   const callbacks = input.callbacks ?? {};
-  return new ToolLoopAgent({
+  return new ToolLoopAgent<never, ToolSet>({
     model: input.model,
     instructions: input.instructions,
     tools: input.tools,
     stopWhen: stepCountIs(input.maxSteps),
     toolCallConcurrency: 1,
     ...(input.toolChoice ? { toolChoice: input.toolChoice } : {}),
+    ...(input.prepareStep ? { prepareStep: input.prepareStep } : {}),
     ...(input.toolApproval ? { toolApproval: input.toolApproval } : {}),
     ...(input.refineToolInput ? { experimental_refineToolInput: input.refineToolInput } : {}),
     ...(input.toolApprovalSecret ? { experimental_toolApprovalSecret: input.toolApprovalSecret } : {}),

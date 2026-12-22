@@ -54,6 +54,8 @@ export interface ToolSpec<Input = any, Output = any> {
   approval: ToolApproval;
   timeoutMs?: number;
   cacheTtlMs?: number;
+  /** 输出是否允许写入结果缓存；缺省 true（顶层 error 与写工具仍永不缓存）。 */
+  cacheIf?(output: Output): boolean;
   /** 模型侧文本上限（字节）；缺省由执行器用 256KB。 */
   maxOutputBytes?: number;
   execute(input: Input, options: ToolExecutionOptions): Promise<Output>;
@@ -74,6 +76,7 @@ export interface CreateToolConfig<Input, Output> {
   approval?: ToolApproval;
   timeoutMs?: number;
   cacheTtlMs?: number;
+  cacheIf?(output: Output): boolean;
   maxOutputBytes?: number;
   execute(input: Input, options: ToolExecutionOptions): Promise<Output>;
   toModelOutput?(options: { input: Input; output: Output }): ToolModelOutput;
@@ -95,6 +98,7 @@ export function createTool<Input, Output>(
     approval,
     ...(config.timeoutMs ? { timeoutMs: config.timeoutMs } : {}),
     ...(config.cacheTtlMs ? { cacheTtlMs: config.cacheTtlMs } : {}),
+    ...(config.cacheIf ? { cacheIf: config.cacheIf } : {}),
     ...(config.maxOutputBytes ? { maxOutputBytes: config.maxOutputBytes } : {}),
     execute: config.execute,
     ...(config.toModelOutput ? { toModelOutput: config.toModelOutput } : {}),
@@ -152,6 +156,7 @@ export function toolsetHash(specs: ToolSpec[]): string {
         approvalText(spec.approval),
         spec.timeoutMs ?? '',
         spec.cacheTtlMs ?? '',
+        spec.cacheIf ? spec.cacheIf.toString() : '',
         spec.maxOutputBytes ?? '',
         inputSchema,
         outputSchema,

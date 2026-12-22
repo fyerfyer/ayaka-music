@@ -49,13 +49,22 @@ export interface AgentRun {
   output_tokens: number | null;
   total_tokens: number | null;
   error: string | null;
+  last_input_tokens?: number | null;
+  cache_read_tokens?: number | null;
+  reasoning_tokens?: number | null;
+  context_budget_tokens?: number | null;
+  context_window_tokens?: number | null;
+  context_budget_source?: string | null;
+  model_calls?: number | null;
+  tool_calls?: number | null;
+  compaction_count?: number | null;
 }
 
 export interface AgentStep {
   id: number;
   run_id: string;
   step_index: number;
-  type: 'model' | 'tool';
+  type: 'model' | 'tool' | 'compaction';
   name: string;
   status: 'ok' | 'error' | 'pending';
   latency_ms: number | null;
@@ -63,6 +72,25 @@ export interface AgentStep {
   output_tokens: number | null;
   error: string | null;
   detail: string | null;
+  cache_read_tokens?: number | null;
+  reasoning_tokens?: number | null;
+  output_bytes?: number | null;
+  model_output_bytes?: number | null;
+}
+
+/** compaction step detail JSON 的解析结果（与 server CompactionEvent 对齐）。 */
+export interface AgentCompactionDetail {
+  stage: 'trim-tools' | 'drop-exchanges';
+  trigger: 'pre-turn' | 'step' | 'summary';
+  lastInputTokens: number;
+  workingBudgetTokens: number;
+  triggerTokens: number;
+  hardLimitTokens: number | null;
+  compressedToolResults: number;
+  droppedMessages: number;
+  keptRecentExchanges: number;
+  summaryChars: number;
+  validationErrors?: string[];
 }
 
 export interface AgentTrace {

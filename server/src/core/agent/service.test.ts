@@ -17,23 +17,34 @@ import { clearRecentItems, rememberItems } from './tools/recent-results.js';
 
 const MIGRATIONS_DIR = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../../migrations');
 
-function usage(input = 100, output = 10) {
+function usage(
+  input = 100,
+  output = 10,
+  details: { cacheRead?: number; reasoning?: number } = {},
+) {
+  const cacheRead = details.cacheRead ?? 0;
+  const reasoning = details.reasoning ?? 0;
   return {
-    inputTokens: { total: input, noCache: input, cacheRead: 0, cacheWrite: 0 },
-    outputTokens: { total: output, text: output, reasoning: 0 },
+    inputTokens: { total: input, noCache: input - cacheRead, cacheRead, cacheWrite: 0 },
+    outputTokens: { total: output, text: output - reasoning, reasoning },
   };
 }
 
-function textParts(text: string) {
+function textParts(text: string, usageValue = usage()) {
   return [
     { type: 'text-start', id: 't1' },
     { type: 'text-delta', id: 't1', delta: text },
     { type: 'text-end', id: 't1' },
-    { type: 'finish', finishReason: { unified: 'stop', raw: 'stop' }, usage: usage() },
+    { type: 'finish', finishReason: { unified: 'stop', raw: 'stop' }, usage: usageValue },
   ];
 }
 
-function toolCallParts(toolName: string, input: unknown, toolCallId = 'c1') {
+function toolCallParts(
+  toolName: string,
+  input: unknown,
+  toolCallId = 'c1',
+  usageValue = usage(),
+) {
   return [
     { type: 'tool-input-start', id: toolCallId, toolName },
     { type: 'tool-input-end', id: toolCallId },
@@ -43,7 +54,7 @@ function toolCallParts(toolName: string, input: unknown, toolCallId = 'c1') {
       toolName,
       input: JSON.stringify(input),
     },
-    { type: 'finish', finishReason: { unified: 'tool-calls', raw: 'tool_calls' }, usage: usage() },
+    { type: 'finish', finishReason: { unified: 'tool-calls', raw: 'tool_calls' }, usage: usageValue },
   ];
 }
 
@@ -104,6 +115,7 @@ function makeService(options: {
   scripts: Array<unknown[] | Error>;
   tools?: ReturnType<typeof createTool>[];
   maxSteps?: number;
+  budgetTokens?: number;
 }) {
   const db = openStore(':memory:', MIGRATIONS_DIR);
   const threads = new ThreadStore(db);
@@ -128,7 +140,9 @@ function makeService(options: {
         ? 'true'
         : key === 'agent.max_steps'
           ? String(options.maxSteps ?? 4)
-          : null,
+          : key === 'agent.context.budget_tokens'
+            ? String(options.budgetTokens ?? 96_000)
+            : null,
     {
       runStore: runs,
       skills: loadSkills([]),
@@ -472,6 +486,158 @@ test('AgentService：max_steps 用尽且有过程文本仍强制总结并 comple
       .map((part) => part.text ?? '')
       .join('\n');
     assert.match(assistantText, /总结：已查完/);
+  } finally {
+    db.close();
+  }
+});
+
+test('AgentService：新一轮 chat 按上一轮 last_input_tokens 做运行前压缩', async () => {
+  const echo = createTool({
+    id: 'test_echo',
+    description: '测试工具',
+    inputSchema: z.object({ step: z.number() }),
+    execute: async (input) => ({ ok: true, step: input.step, payload: 'z'.repeat(2000) }),
+    summarize: (output) => `echo 摘要 step=${(output as { step: number }).step}`,
+  });
+  const low = usage(10_000, 100);
+  const { db, threads, runs, service, model } = makeService({
+    scripts: [
+      toolCallParts('test_echo', { step: 1 }, 'c1', low),
+      toolCallParts('test_echo', { step: 2 }, 'c2', low),
+      toolCallParts('test_echo', { step: 3 }, 'c3', low),
+      textParts('第一轮完成', usage(97_000, 100)),
+      textParts('第二轮完成'),
+    ],
+    tools: [echo],
+    maxSteps: 4,
+  });
+  try {
+    const thread = threads.createThread('T');
+    await consume(
+      await service.chat({ threadId: thread.id, messages: [userMessage('u1', '先查三首')] }),
+    );
+    const firstRun = runs.listRuns(thread.id, 1)[0]!;
+    assert.equal(firstRun.last_input_tokens, 97_000);
+    const history = threads.listMessages(thread.id).map((row) => ({
+      id: row.id,
+      ...(JSON.parse(row.content) as { role: string; parts: unknown[] }),
+    }));
+    await consume(
+      await service.chat({
+        threadId: thread.id,
+        messages: [...history, userMessage('u2', '按刚才的继续')] as never,
+      }),
+    );
+    const secondCall = JSON.stringify(model.recorded[4]);
+    assert.match(secondCall, /【较早对话摘要】/);
+    assert.match(secondCall, /按刚才的继续/);
+    const latest = runs.listThreadTrace(thread.id)[0]!;
+    assert.ok(
+      latest.steps.some(
+        (step) =>
+          step.type === 'compaction' && (step.detail ?? '').includes('"trigger":"pre-turn"'),
+      ),
+    );
+  } finally {
+    db.close();
+  }
+});
+
+test('AgentService：步数用尽强制总结前同样压缩旧工具结果', async () => {
+  const echo = createTool({
+    id: 'test_echo',
+    description: '测试工具',
+    inputSchema: z.object({ step: z.number() }),
+    execute: async (input) => ({ ok: true, step: input.step, payload: 'y'.repeat(2000) }),
+    summarize: (output) => `echo 摘要 step=${(output as { step: number }).step}`,
+  });
+  const high = usage(73_000, 100);
+  const { db, threads, runs, service, model } = makeService({
+    scripts: [
+      toolCallParts('test_echo', { step: 1 }, 'c1', high),
+      toolCallParts('test_echo', { step: 2 }, 'c2', high),
+      toolCallParts('test_echo', { step: 3 }, 'c3', high),
+      textParts('总结：已查完'),
+    ],
+    tools: [echo],
+    maxSteps: 3,
+  });
+  try {
+    const thread = threads.createThread('T');
+    const response = await service.chat({
+      threadId: thread.id,
+      messages: [userMessage('u1', '帮我查三首')],
+    });
+    await consume(response);
+    assert.equal(model.recorded.length, 4);
+    const summaryCall = JSON.stringify(model.recorded[3]);
+    assert.match(summaryCall, /【较早工具结果已压缩】/);
+    assert.equal((summaryCall.match(/y{2000}/g) ?? []).length, 2);
+    const trace = runs.listThreadTrace(thread.id)[0]!;
+    assert.ok(
+      trace.steps.some(
+        (step) =>
+          step.type === 'compaction' && (step.detail ?? '').includes('"trigger":"summary"'),
+      ),
+    );
+  } finally {
+    db.close();
+  }
+});
+
+test('AgentService：循环内按真实 usage 压缩旧工具结果并记录 cache/compaction trace', async () => {
+  const echo = createTool({
+    id: 'test_echo',
+    description: '测试工具',
+    inputSchema: z.object({ step: z.number() }),
+    execute: async (input) => ({ ok: true, step: input.step, payload: 'x'.repeat(2000) }),
+    summarize: (output) => `echo 摘要 step=${(output as { step: number }).step} [p/id-${(output as { step: number }).step}]`,
+  });
+  const high = usage(73_000, 100, { cacheRead: 5_000, reasoning: 20 });
+  const { db, threads, runs, service, model } = makeService({
+    scripts: [
+      toolCallParts('test_echo', { step: 1 }, 'c1', high),
+      toolCallParts('test_echo', { step: 2 }, 'c2', high),
+      toolCallParts('test_echo', { step: 3 }, 'c3', high),
+      textParts('完成', usage(12_000, 50, { cacheRead: 1_000, reasoning: 10 })),
+    ],
+    tools: [echo],
+    maxSteps: 4,
+  });
+  try {
+    const thread = threads.createThread('T');
+    const response = await service.chat({
+      threadId: thread.id,
+      messages: [userMessage('u1', '帮我查三首')],
+    });
+    await consume(response);
+    assert.equal(model.recorded.length, 4);
+    const fourthCall = JSON.stringify(model.recorded[3]);
+    assert.match(fourthCall, /【较早工具结果已压缩】/);
+    assert.match(fourthCall, /echo 摘要 step=1 \[p\/id-1\]/);
+    assert.equal(
+      (fourthCall.match(/x{2000}/g) ?? []).length,
+      2,
+      '最早工具的 500 字大字段应被摘要替换，只保留最近两个工具交换原文',
+    );
+
+    const trace = runs.listThreadTrace(thread.id);
+    const run = trace[0]!.run;
+    assert.equal(run.status, 'completed');
+    assert.equal(run.context_budget_tokens, 96_000);
+    assert.equal(run.context_budget_source, 'setting-budget');
+    assert.equal(run.cache_read_tokens, 16_000, '4 次调用的 cacheRead 累计');
+    assert.equal(run.reasoning_tokens, 70);
+    assert.equal(run.model_calls, 4);
+    assert.equal(run.tool_calls, 3);
+    assert.ok((run.compaction_count ?? 0) >= 1);
+    const compaction = trace[0]!.steps.find((step) => step.type === 'compaction')!;
+    assert.equal(compaction.status, 'ok');
+    assert.equal(compaction.name, 'trim-tools');
+    assert.match(compaction.detail ?? '', /"trigger":"step"/);
+    const modelSteps = trace[0]!.steps.filter((step) => step.type === 'model');
+    assert.equal(modelSteps[0]!.cache_read_tokens, 5_000);
+    assert.equal(modelSteps[0]!.reasoning_tokens, 20);
   } finally {
     db.close();
   }

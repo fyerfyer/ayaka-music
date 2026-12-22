@@ -414,6 +414,7 @@ export function createAnalyzeTrackTool(deps: SimilarToolsDeps) {
     }),
     timeoutMs: 60_000,
     cacheTtlMs: 30 * 60_000,
+    maxOutputBytes: 8 * 1024,
     execute: async (input) => {
       try {
         const seed = await resolveSeed(deps, input);

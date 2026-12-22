@@ -38,6 +38,10 @@ test('Tavily：响应映射为归一化结果（title/url/snippet 截断/publish
   assert.equal(body.api_key, 'k');
   assert.equal(body.query, '术力口');
   assert.equal(body.max_results, 8);
+
+  const controller = new AbortController();
+  await provider.search('术力口', 8, { signal: controller.signal });
+  assert.equal(calls[1]!.init.signal, controller.signal);
 });
 
 test('Tavily：HTTP 错误带状态码与 body 摘要', async () => {

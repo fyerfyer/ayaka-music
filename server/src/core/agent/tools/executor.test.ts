@@ -53,6 +53,52 @@ test('ToolExecutor：读工具 TTL 缓存命中，不重复执行', async () => 
   assert.equal(calls, 1);
 });
 
+test('ToolExecutor：写工具成功后失效只读缓存；失败的只读调用不缓存可重试', async () => {
+  let reads = 0;
+  let writes = 0;
+  let flakyFail = true;
+  let flakyCalls = 0;
+  const read = createTool({
+    id: 'test_read',
+    description: 'read',
+    inputSchema: z.object({ q: z.string() }),
+    cacheTtlMs: 60_000,
+    execute: async () => ({ reads: ++reads }),
+  }) as ToolSpec;
+  const write = createTool({
+    id: 'test_write',
+    description: 'write',
+    inputSchema: z.object({}),
+    mutates: true,
+    approval: 'never',
+    execute: async () => ({ writes: ++writes }),
+  }) as ToolSpec;
+  const flaky = createTool({
+    id: 'test_flaky',
+    description: 'flaky',
+    inputSchema: z.object({ q: z.string() }),
+    cacheTtlMs: 60_000,
+    execute: async () => {
+      flakyCalls += 1;
+      if (flakyFail) throw new Error('temporary');
+      return { ok: true, flakyCalls };
+    },
+  }) as ToolSpec;
+  const executor = new ToolExecutor();
+  const readTool = executor.build(read);
+  const writeTool = executor.build(write);
+  const flakyTool = executor.build(flaky);
+  assert.deepEqual(await run(readTool, { q: 'a' }), { reads: 1 });
+  assert.deepEqual(await run(readTool, { q: 'a' }), { reads: 1 });
+  await run(writeTool, {});
+  assert.equal(writes, 1);
+  assert.deepEqual(await run(readTool, { q: 'a' }), { reads: 2 }, '写操作后旧缓存失效');
+  await assert.rejects(run(flakyTool, { q: 'x' }), /temporary/);
+  flakyFail = false;
+  assert.deepEqual(await run(flakyTool, { q: 'x' }), { ok: true, flakyCalls: 2 });
+  assert.deepEqual(await run(flakyTool, { q: 'x' }), { ok: true, flakyCalls: 2 });
+});
+
 test('ToolExecutor：trace 钩子记录成功/失败与耗时', async () => {
   const events: Array<{ ok: boolean; latencyMs: number; toolCallId: string }> = [];
   const executor = new ToolExecutor({

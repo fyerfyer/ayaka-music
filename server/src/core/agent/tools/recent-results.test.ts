@@ -18,12 +18,12 @@ test('rememberItems / findRecentItem：写入后可按 platform:id 取回完整�
 
 test('rememberItems：同 key 覆盖（刷新插入序），超上限淘汰最旧', () => {
   clearRecentItems();
-  const many = Array.from({ length: 510 }, (_, i) => item(i));
+  const many = Array.from({ length: 2010 }, (_, i) => item(i));
   rememberItems(many);
   assert.equal(findRecentItem('p', '0'), null, '最旧被淘汰');
-  assert.equal(findRecentItem('p', '9'), null, '500 条之前的都被淘汰');
-  assert.ok(findRecentItem('p', '509'));
+  assert.equal(findRecentItem('p', '9'), null, '2000 条之前的都被淘汰');
+  assert.ok(findRecentItem('p', '2009'));
 
-  rememberItems([item(509, { bvid: 'BVX' })]);
-  assert.deepEqual(findRecentItem('p', '509')?.extra, { bvid: 'BVX' }, '重复写入覆盖且移到最新');
+  rememberItems([item(2009, { bvid: 'BVX' })]);
+  assert.deepEqual(findRecentItem('p', '2009')?.extra, { bvid: 'BVX' }, '重复写入覆盖且移到最新');
 });

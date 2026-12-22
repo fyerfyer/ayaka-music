@@ -32,6 +32,8 @@ test('example：config/ayaka.example.yaml 能通过自身 schema 校验', () => 
     '@ayaka-music-pipe/plugin-radio-browser',
   ]);
   assert.deepEqual(loaded.config.sources.rss, {});
+  assert.equal(loaded.config.agent.webfetch.provider, 'local');
+  assert.equal(loaded.config.agent.webfetch.apiKey, '');
 });
 
 test('首次生成：只有注释头 + 0600', () => {

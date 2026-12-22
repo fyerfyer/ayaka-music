@@ -11,7 +11,7 @@ import type { SearchAllResponse, SearchOptions } from '../../search/types.js';
 import { rankAlternatives } from '../../search/ranking/alternative.js';
 import { isVocaloidText } from '../../search/text/signals.js';
 import { sourcePolicyEntry, type SourcePolicy } from '../../plugin-host/source-policy.js';
-import { slimMusicItem, slimMusicItemSchema } from './shared.js';
+import { READ_TOOL_CACHE_TTL_MS, slimMusicItem, slimMusicItemSchema } from './shared.js';
 
 export interface FindPlayableAlternativeDeps {
   searchAll(
@@ -61,6 +61,8 @@ export function createFindPlayableAlternativeTool(deps: FindPlayableAlternativeD
       notes: z.string().optional(),
     }),
     timeoutMs: 25_000,
+    cacheTtlMs: READ_TOOL_CACHE_TTL_MS,
+    maxOutputBytes: 8 * 1024,
     execute: async (input, options: { abortSignal?: AbortSignal } = {}) => {
       const base = [input.title, input.artist].filter(Boolean).join(' ').trim();
       const isVocaloid = deps.vocaloidCoverOnly && isVocaloidText(`${input.title} ${input.artist ?? ''}`);
@@ -200,6 +202,13 @@ export function createFindPlayableAlternativeTool(deps: FindPlayableAlternativeD
           .filter(Boolean)
           .join('\n'),
       };
+    },
+    summarize: (output) => {
+      const top = output.candidates
+        .slice(0, 3)
+        .map((candidate) => `${candidate.title} — ${candidate.artist} [${candidate.platform}/${candidate.id}]`)
+        .join('；');
+      return `替代候选 ${output.candidates.length} 条${top ? `：${top}` : ''}`;
     },
   });
 }

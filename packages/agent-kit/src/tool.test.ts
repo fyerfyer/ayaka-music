@@ -2,7 +2,12 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { z } from 'zod';
 import { createTool, toolsetHash, toolSummary } from './tool.js';
-import { toolModelOutput, truncateUtf8, wrapUntrustedToolOutput } from './output.js';
+import {
+  DEFAULT_MAX_OUTPUT_BYTES,
+  toolModelOutput,
+  truncateUtf8,
+  wrapUntrustedToolOutput,
+} from './output.js';
 
 test('createTool：mutates/approval 由显式元数据推导', () => {
   const read = createTool({
@@ -75,8 +80,15 @@ test('toolsetHash：包含 toModelOutput / summarize 源码', () => {
       summarize: () => 'summary',
     },
   ]);
+  const d = toolsetHash([
+    {
+      ...base,
+      cacheIf: (output: unknown) => Boolean(output),
+    },
+  ]);
   assert.notEqual(a, b);
   assert.notEqual(a, c);
+  assert.notEqual(a, d);
 });
 
 test('truncateUtf8：按字节截断并保留合法 UTF-8', () => {
@@ -87,7 +99,8 @@ test('truncateUtf8：按字节截断并保留合法 UTF-8', () => {
   assert.equal(truncateUtf8('short', 100), 'short');
 });
 
-test('toolModelOutput：模型侧输出按 maxOutputBytes 截断并带标记', () => {
+test('toolModelOutput：默认上限收紧为 64KB，模型侧输出按 maxOutputBytes 截断并带标记', () => {
+  assert.equal(DEFAULT_MAX_OUTPUT_BYTES, 64 * 1024);
   const spec = {
     id: 'x',
     maxOutputBytes: 80,

@@ -90,3 +90,25 @@ test('parseSettingValue：0 作为合法的“自动/不限”值', () => {
     24_000,
   );
 });
+
+test('settings catalog：web 搜索 provider 支持 tavily / tinyfish', () => {
+  const field = def('agent.websearch.provider');
+  assert.deepEqual(
+    field.options?.map((option) => option.value),
+    ['tavily', 'tinyfish'],
+  );
+  assert.equal(getSettingDefaultValue('agent.websearch.provider'), 'tavily');
+});
+
+test('settings catalog：web_fetch provider 支持 local / auto / tinyfish，api_key 测试按钮为 webfetch', () => {
+  const field = def('agent.webfetch.provider');
+  assert.deepEqual(
+    field.options?.map((option) => option.value),
+    ['local', 'auto', 'tinyfish'],
+  );
+  assert.equal(getSettingDefaultValue('agent.webfetch.provider'), 'local');
+  const key = def('agent.webfetch.api_key');
+  assert.equal(key.secret, true);
+  assert.equal(key.test, 'webfetch');
+  assert.equal(getSettingDefaultValue('agent.webfetch.api_key'), '');
+});

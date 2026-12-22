@@ -85,6 +85,8 @@ export function createExternalSearchTool(deps: ExternalSearchDeps) {
       notes: z.string().optional(),
     }),
     timeoutMs: 30_000,
+    cacheTtlMs: 10 * 60_000,
+    maxOutputBytes: 8 * 1024,
     execute: async (input) => {
       const mode = input.mode;
       if (mode === 'search') {
@@ -204,6 +206,36 @@ export function createExternalSearchTool(deps: ExternalSearchDeps) {
           .filter(Boolean)
           .join('\n'),
       };
+    },
+    summarize: (output) => {
+      const sourceLabel = output.sources.join(',');
+      if (output.mode === 'search') {
+        const matches = output.matches ?? [];
+        const top = matches
+          .slice(0, 3)
+          .map((match) => (match as { name?: string }).name ?? '?')
+          .join('、');
+        return `外部搜索 search/${sourceLabel}：${matches.length} 条匹配${top ? `（${top}）` : ''}`;
+      }
+      if (output.mode === 'season') {
+        const season = output.season as
+          | {
+              anisongdb?: Array<{ title?: Record<string, string> }>;
+              anilist?: Array<{ title?: Record<string, string> }>;
+            }
+          | undefined;
+        const titleOf = (title?: Record<string, string>): string =>
+          title?.ja ?? title?.en ?? title?.romaji ?? '未命名动画';
+        const names = [
+          ...(season?.anisongdb ?? []).map((anime) => titleOf(anime.title)),
+          ...(season?.anilist ?? []).map((anime) => titleOf(anime.title)),
+        ];
+        const top = names.slice(0, 3).join('、');
+        return `外部搜索 season/${sourceLabel}：${names.length} 条匹配${top ? `（${top}）` : ''}`;
+      }
+      const themes = output.themes ?? [];
+      const top = themes.slice(0, 3).map((theme) => theme.title).join('、');
+      return `外部搜索 themes/${sourceLabel}：${themes.length} 条主题${top ? `（${top}）` : ''}`;
     },
   });
 }

@@ -18,6 +18,7 @@ import type { AgentToolApproval } from '../approval/policy.js';
 import { errMessage } from '../../errors.js';
 import { getLogger } from '../../logging.js';
 import { buildAgent, type AgentRuntimeCallbacks } from '../runtime/ai-sdk.js';
+import type { LoopContextManager } from '../context/compactor.js';
 import { classifyTurnOutcome, type TurnOutcome } from './outcome.js';
 
 const log = getLogger('agent-loop');
@@ -31,6 +32,7 @@ export interface AgentTurnInput {
   instructions: string;
   tools: ToolSet;
   maxSteps: number;
+  contextManager?: LoopContextManager;
   toolApproval?: AgentToolApproval;
   refineToolInput?: ToolInputRefinement<ToolSet>;
   toolApprovalSecret?: string | Uint8Array;
@@ -50,12 +52,20 @@ export interface AgentTurnResult {
 
 function instrumentCallbacks(
   base: AgentRuntimeCallbacks,
-  capture: (stepText: string) => void,
+  captureText: (stepText: string) => void,
+  captureUsage: (inputTokens: number | null) => void,
 ): AgentRuntimeCallbacks {
   return {
     ...base,
     onStepEnd: (step) => {
-      capture(step.text ?? '');
+      captureText(step.text ?? '');
+      const usage = (step as { usage?: { inputTokens?: number | null } }).usage;
+      const inputTokens = usage?.inputTokens;
+      captureUsage(
+        typeof inputTokens === 'number' && Number.isFinite(inputTokens) && inputTokens >= 0
+          ? Math.floor(inputTokens)
+          : null,
+      );
       return base.onStepEnd?.(step);
     },
   };
@@ -63,6 +73,7 @@ function instrumentCallbacks(
 
 export async function runAgentTurn(input: AgentTurnInput): Promise<AgentTurnResult> {
   let lastStepText = '';
+  let lastStepInputTokens: number | null = null;
   let sawApproval = false;
   let responseMessageId: string | undefined;
   let primaryStreamFailed = false;
@@ -76,12 +87,19 @@ export async function runAgentTurn(input: AgentTurnInput): Promise<AgentTurnResu
     instructions: input.instructions,
     tools: input.tools,
     maxSteps: input.maxSteps,
+    ...(input.contextManager ? { prepareStep: input.contextManager.prepareStep } : {}),
     ...(input.toolApproval ? { toolApproval: input.toolApproval } : {}),
     ...(input.refineToolInput ? { refineToolInput: input.refineToolInput } : {}),
     ...(input.toolApprovalSecret ? { toolApprovalSecret: input.toolApprovalSecret } : {}),
-    callbacks: instrumentCallbacks(input.callbacks, (stepText) => {
-      lastStepText = stepText.trim();
-    }),
+    callbacks: instrumentCallbacks(
+      input.callbacks,
+      (stepText) => {
+        lastStepText = stepText.trim();
+      },
+      (inputTokens) => {
+        if (inputTokens !== null) lastStepInputTokens = inputTokens;
+      },
+    ),
   });
   let finishReason: FinishReason | null = null;
   let responseMessages: ModelMessage[] = [];
@@ -156,12 +174,23 @@ export async function runAgentTurn(input: AgentTurnInput): Promise<AgentTurnResu
         ...(input.toolApproval ? { toolApproval: input.toolApproval } : {}),
         ...(input.refineToolInput ? { refineToolInput: input.refineToolInput } : {}),
         ...(input.toolApprovalSecret ? { toolApprovalSecret: input.toolApprovalSecret } : {}),
-        callbacks: instrumentCallbacks(input.callbacks, (stepText) => {
-          summaryText = stepText.trim();
-        }),
+        callbacks: instrumentCallbacks(
+          input.callbacks,
+          (stepText) => {
+            summaryText = stepText.trim();
+          },
+          () => undefined,
+        ),
       });
+      const combined = [...input.modelMessages, ...responseMessages];
+      const summaryMessages = input.contextManager
+        ? (() => {
+            const compacted = input.contextManager.compactForSummary(combined, lastStepInputTokens);
+            return compacted.changed ? compacted.messages : combined;
+          })()
+        : combined;
       const continuationStream = await continuation.stream({
-        messages: [...input.modelMessages, ...responseMessages],
+        messages: summaryMessages,
         abortSignal: input.abortSignal,
       });
       const second = toUIMessageStream({

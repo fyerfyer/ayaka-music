@@ -32,10 +32,83 @@ export interface ToolRunnerOptions {
   defaultTimeoutMs?: number;
   /** TTL 缓存最大条目数（默认 200）；缓存按 LRU 淘汰，避免长进程无限增长。 */
   cacheMaxEntries?: number;
+  /** 可注入共享结果缓存（跨 run/工具实例复用只读工具结果）；缺省新建进程内缓存。 */
+  cache?: ToolResultCache;
 }
 
 const DEFAULT_TIMEOUT_MS = 30_000;
 const DEFAULT_CACHE_MAX_ENTRIES = 200;
+
+/** 有界 TTL/LRU 工具结果缓存；只缓存成功输出，调用方负责在写操作后 clear。 */
+export class ToolResultCache {
+  private readonly entries = new Map<string, { expiresAt: number; value: unknown }>();
+  private readonly maxEntries: number;
+
+  constructor(options: { maxEntries?: number; now?: () => number } = {}) {
+    this.maxEntries = Math.max(1, Math.floor(options.maxEntries ?? DEFAULT_CACHE_MAX_ENTRIES));
+    this.now = options.now ?? Date.now;
+  }
+
+  private readonly now: () => number;
+
+  get(key: string): unknown | undefined {
+    const entry = this.entries.get(key);
+    if (!entry) return undefined;
+    if (this.now() >= entry.expiresAt) {
+      this.entries.delete(key);
+      return undefined;
+    }
+    // 命中刷新 LRU 顺序：删后重插移到队尾。
+    this.entries.delete(key);
+    this.entries.set(key, entry);
+    return entry.value;
+  }
+
+  set(key: string, value: unknown, ttlMs: number): void {
+    if (!Number.isFinite(ttlMs) || ttlMs <= 0) return;
+    this.entries.delete(key);
+    while (this.entries.size >= this.maxEntries) {
+      const oldest = this.entries.keys().next().value as string | undefined;
+      if (oldest === undefined) break;
+      this.entries.delete(oldest);
+    }
+    this.entries.set(key, { expiresAt: this.now() + ttlMs, value });
+  }
+
+  clear(): void {
+    this.entries.clear();
+  }
+}
+
+function canonicalJson(value: unknown): string {
+  if (value === null || typeof value !== 'object') {
+    const encoded = JSON.stringify(value);
+    return encoded === undefined ? 'null' : encoded;
+  }
+  if (Array.isArray(value)) {
+    return `[${value.map((entry) => canonicalJson(entry)).join(',')}]`;
+  }
+  const record = value as Record<string, unknown>;
+  return `{${Object.keys(record)
+    .filter((key) => record[key] !== undefined)
+    .sort()
+    .map((key) => `${JSON.stringify(key)}:${canonicalJson(record[key])}`)
+    .join(',')}}`;
+}
+
+function isFailureOutput(output: unknown): boolean {
+  if (output === null || typeof output !== 'object' || Array.isArray(output)) return false;
+  const error = (output as Record<string, unknown>).error;
+  return typeof error === 'string' && error.length > 0;
+}
+
+function safeCacheIf(predicate: (output: unknown) => boolean, output: unknown): boolean {
+  try {
+    return predicate(output) === true;
+  } catch {
+    return false;
+  }
+}
 
 function errMessage(err: unknown): string {
   if (err instanceof Error) return err.message;
@@ -55,37 +128,35 @@ function isTimeoutReason(reason: unknown): boolean {
 }
 
 export class ToolRunner {
-  private readonly cache = new Map<string, { at: number; value: unknown }>();
+  private readonly cache: ToolResultCache;
   private readonly defaultTimeoutMs: number;
-  private readonly cacheMaxEntries: number;
 
   constructor(
     private readonly hooks: ToolTraceHooks = {},
     options: ToolRunnerOptions = {},
   ) {
     this.defaultTimeoutMs = options.defaultTimeoutMs ?? DEFAULT_TIMEOUT_MS;
-    this.cacheMaxEntries = Math.max(1, options.cacheMaxEntries ?? DEFAULT_CACHE_MAX_ENTRIES);
+    this.cache =
+      options.cache ??
+      new ToolResultCache({ maxEntries: options.cacheMaxEntries ?? DEFAULT_CACHE_MAX_ENTRIES });
   }
 
   async run(spec: ToolSpec, input: unknown, options: ToolExecutionOptions): Promise<unknown> {
     const startedAt = Date.now();
     this.hooks.onToolStart?.(spec, input, options.toolCallId);
 
-    const cacheKey = spec.cacheTtlMs ? `${spec.id}:${this.cacheKey(input)}` : null;
+    // 写工具即使误配 cacheTtlMs 也永不缓存；工具以顶层 error 字段报告失败时不写缓存。
+    const cacheKey = !spec.mutates && spec.cacheTtlMs ? `${spec.id}:${this.cacheKey(input)}` : null;
     if (cacheKey) {
       const hit = this.cache.get(cacheKey);
-      if (hit && Date.now() - hit.at < (spec.cacheTtlMs ?? 0)) {
-        // LRU：命中后移到队尾。
-        this.cache.delete(cacheKey);
-        this.cache.set(cacheKey, hit);
+      if (hit !== undefined) {
         this.hooks.onToolEnd?.(spec, input, {
           ok: true,
           latencyMs: Date.now() - startedAt,
           toolCallId: options.toolCallId,
         });
-        return hit.value;
+        return hit;
       }
-      this.cache.delete(cacheKey);
     }
 
     const timeoutMs = spec.timeoutMs ?? this.defaultTimeoutMs;
@@ -122,7 +193,14 @@ export class ToolRunner {
         aborted,
       ]);
       if (spec.outputSchema) spec.outputSchema.parse(output);
-      if (cacheKey && spec.cacheTtlMs) this.remember(cacheKey, output);
+      if (
+        cacheKey &&
+        spec.cacheTtlMs &&
+        !isFailureOutput(output) &&
+        (!spec.cacheIf || safeCacheIf(spec.cacheIf, output))
+      ) {
+        this.cache.set(cacheKey, output, spec.cacheTtlMs);
+      }
       this.hooks.onToolEnd?.(spec, input, {
         ok: true,
         latencyMs: Date.now() - startedAt,
@@ -144,26 +222,20 @@ export class ToolRunner {
     }
   }
 
-  /** 清空 TTL 缓存（测试/配置切换）。 */
+  /** 清空 TTL 缓存（测试/配置切换/写操作后失效）。 */
   clearCache(): void {
     this.cache.clear();
   }
 
-  private remember(key: string, value: unknown): void {
-    this.cache.delete(key);
-    this.cache.set(key, { at: Date.now(), value });
-    while (this.cache.size > this.cacheMaxEntries) {
-      const oldest = this.cache.keys().next().value;
-      if (oldest === undefined) break;
-      this.cache.delete(oldest);
-    }
-  }
-
   private cacheKey(input: unknown): string {
     try {
-      return JSON.stringify(input);
+      return canonicalJson(input);
     } catch {
-      return String(input);
+      try {
+        return JSON.stringify(input) ?? String(input);
+      } catch {
+        return String(input);
+      }
     }
   }
 }

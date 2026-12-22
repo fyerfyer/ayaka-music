@@ -17,7 +17,7 @@ function tables(db: Database.Database): string[] {
 
 test('loadMigrations：磁盘文件成对加载、按版本排序', () => {
   const migrations = loadMigrations(MIGRATIONS_DIR);
-  assert.equal(migrations.length, 29);
+  assert.equal(migrations.length, 30);
   assert.equal(migrations[0]!.version, 1);
   assert.ok(migrations[0]!.up.includes('CREATE TABLE tracks'));
   assert.ok(migrations[0]!.down.includes('DROP TABLE'));
@@ -76,6 +76,10 @@ test('loadMigrations：磁盘文件成对加载、按版本排序', () => {
   assert.equal(migrations[28]!.version, 29);
   assert.ok(migrations[28]!.up.includes('last_input_tokens'));
   assert.ok(migrations[28]!.down.includes('DROP COLUMN'));
+  assert.equal(migrations[29]!.version, 30);
+  assert.ok(migrations[29]!.up.includes('cache_read_tokens'));
+  assert.ok(migrations[29]!.up.includes('model_output_bytes'));
+  assert.ok(migrations[29]!.down.includes('DROP COLUMN'));
 });
 
 test('loadMigrations：缺回滚脚本抛错', () => {
@@ -94,7 +98,7 @@ test('migrate：up/down/status 往返，user_version 逐步落', () => {
 
   assert.equal(db.pragma('user_version', { simple: true }), 0);
   migrate(db, null, MIGRATIONS_DIR);
-  assert.equal(db.pragma('user_version', { simple: true }), 29);
+  assert.equal(db.pragma('user_version', { simple: true }), 30);
   assert.deepEqual(
     tables(db).sort(),
     ['agent_messages', 'agent_runs', 'agent_steps', 'agent_threads', 'downloads', 'history', 'interaction_events', 'local_files', 'lyric_alignments', 'lyrics', 'lyrics_match_cache', 'lyrics_match_feedback', 'player_state', 'playlist_items', 'playlists', 'subscription_groups', 'subscription_updates', 'subscriptions', 'track_audio_profiles', 'track_feedback', 'tracks'],
@@ -160,10 +164,17 @@ test('migrate：up/down/status 往返，user_version 逐步落', () => {
   const runCols = db.prepare("SELECT sql FROM sqlite_master WHERE name='agent_runs'").get() as { sql: string };
   assert.ok(runCols.sql.includes('toolset_hash'));
 
-  // v29：agent_runs 增加 last_input_tokens
+  // v30：trace 增加 cache/reasoning/预算/输出字节列
+  migrate(db, 30, MIGRATIONS_DIR);
+  const runCols30 = db.prepare("SELECT sql FROM sqlite_master WHERE name='agent_runs'").get() as { sql: string };
+  assert.ok(runCols30.sql.includes('cache_read_tokens'));
+  assert.ok(runCols30.sql.includes('context_budget_tokens'));
+  const stepCols30 = db.prepare("SELECT sql FROM sqlite_master WHERE name='agent_steps'").get() as { sql: string };
+  assert.ok(stepCols30.sql.includes('model_output_bytes'));
   migrate(db, 29, MIGRATIONS_DIR);
   const runCols29 = db.prepare("SELECT sql FROM sqlite_master WHERE name='agent_runs'").get() as { sql: string };
   assert.ok(runCols29.sql.includes('last_input_tokens'));
+  assert.ok(!runCols29.sql.includes('cache_read_tokens'));
   migrate(db, 28, MIGRATIONS_DIR);
   const runCols28 = db.prepare("SELECT sql FROM sqlite_master WHERE name='agent_runs'").get() as { sql: string };
   assert.ok(!runCols28.sql.includes('last_input_tokens'));
@@ -223,10 +234,10 @@ test('migrate：up/down/status 往返，user_version 逐步落', () => {
 test('openStore：默认迁移到最新且重复打开幂等', () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ayaka-open-'));
   const db = openStore(path.join(dir, 't.db'), MIGRATIONS_DIR);
-  assert.equal(db.pragma('user_version', { simple: true }), 29);
+  assert.equal(db.pragma('user_version', { simple: true }), 30);
   db.close();
   const db2 = openStore(path.join(dir, 't.db'), MIGRATIONS_DIR);
-  assert.equal(db2.pragma('user_version', { simple: true }), 29);
+  assert.equal(db2.pragma('user_version', { simple: true }), 30);
   db2.close();
   fs.rmSync(dir, { recursive: true, force: true });
 });

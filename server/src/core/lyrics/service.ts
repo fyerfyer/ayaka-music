@@ -695,7 +695,7 @@ export class LyricService {
   }
 
   /**
-   * 手动网页搜索原曲：Tavily 搜索 + LLM 从结果中提取候选身份。
+   * 手动网页搜索原曲：配置的 web_search provider 搜索 + LLM 从结果中提取候选身份。
    * 只在用户从候选弹窗触发，不进入自动歌词链路。
    */
   async searchWebOriginal(

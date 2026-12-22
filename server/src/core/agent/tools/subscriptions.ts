@@ -55,6 +55,7 @@ export function createSubscriptionsTool(deps: SubscriptionsToolDeps) {
       limit: z.number().int().min(1).max(200).optional(),
     }),
     timeoutMs: 120_000,
+    cacheTtlMs: 60_000,
     execute: async (input): Promise<Output> => {
       if (input.action === 'list') {
         return { action: 'list', overview: deps.service.overview() };

@@ -35,6 +35,7 @@ export const SETTING_GROUP_PANELS = ['sources', 'system', 'lyrics', 'audio', 'de
 export const SETTING_TEST_SERVICES = [
   'ai',
   'websearch',
+  'webfetch',
   'jev',
   'lrcapi',
   'lrclib',

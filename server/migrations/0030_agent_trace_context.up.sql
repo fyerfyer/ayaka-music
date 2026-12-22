@@ -1,0 +1,9 @@
+ALTER TABLE agent_runs ADD COLUMN cache_read_tokens INTEGER;
+ALTER TABLE agent_runs ADD COLUMN reasoning_tokens INTEGER;
+ALTER TABLE agent_runs ADD COLUMN context_budget_tokens INTEGER;
+ALTER TABLE agent_runs ADD COLUMN context_window_tokens INTEGER;
+ALTER TABLE agent_runs ADD COLUMN context_budget_source TEXT;
+ALTER TABLE agent_steps ADD COLUMN cache_read_tokens INTEGER;
+ALTER TABLE agent_steps ADD COLUMN reasoning_tokens INTEGER;
+ALTER TABLE agent_steps ADD COLUMN output_bytes INTEGER;
+ALTER TABLE agent_steps ADD COLUMN model_output_bytes INTEGER;

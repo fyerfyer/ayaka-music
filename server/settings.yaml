@@ -56,8 +56,8 @@ groups:
     sections:
       - id: external
         title: 联网与外部数据
-        description: Web 搜索、ListenBrainz 相似艺人与外部元数据查询
-        fields: [agent.websearch.provider, agent.websearch.api_key]
+        description: Web 搜索、网页读取 provider、ListenBrainz 相似艺人与外部元数据查询
+        fields: [agent.websearch.provider, agent.websearch.api_key, agent.webfetch.provider, agent.webfetch.api_key]
       - id: runtime
         title: 运行与上下文
         description: Agent 循环步数与上下文压缩预算
@@ -320,18 +320,36 @@ fields:
 
   agent.websearch.provider:
     label: Web 搜索 provider
-    description: Agent 联网搜索使用；目前支持 Tavily
+    description: Agent 联网搜索使用；支持 Tavily / TinyFish（设置页保存后下次调用生效）
     control: select
     options:
       - { value: tavily, label: Tavily }
+      - { value: tinyfish, label: TinyFish }
 
   agent.websearch.api_key:
     label: Web 搜索 API Key
-    description: Tavily 免费额度 1000 次/月；只写本地 YAML
+    description: Tavily 或 TinyFish 的密钥（只写本地 YAML；也可用 YAML 的 ${VAR} 插值）
     control: password
-    placeholder: tvly-…
+    placeholder: tvly-… 或 TinyFish API Key
     secret: true
     test: websearch
+
+  agent.webfetch.provider:
+    label: 网页读取 provider
+    description: local=本机提取（默认）；auto=本地失败/空正文时回退 TinyFish；tinyfish=总走 TinyFish（需 API Key；保存后下次调用生效）
+    control: select
+    options:
+      - { value: local, label: 本地 }
+      - { value: auto, label: 自动回退 }
+      - { value: tinyfish, label: TinyFish }
+
+  agent.webfetch.api_key:
+    label: TinyFish Fetch API Key
+    description: TinyFish 网页读取密钥（只写本地 YAML；auto/tinyfish 使用，也可用 YAML 的 ${VAR} 插值）
+    control: password
+    placeholder: sk-tinyfish-…
+    secret: true
+    test: webfetch
 
   agent.max_steps:
     label: 单轮步数上限
@@ -342,15 +360,15 @@ fields:
     max: 50
 
   agent.context.budget_tokens:
-    label: 上下文预算（token）
-    description: 0 = 自动；按上一轮 provider 实际 input token 反馈压缩
+    label: 上下文工作预算（token）
+    description: 单次模型调用的工作集；0 = 自动（按模型窗口预留 15%/至少 16k，探测失败回退 128k）。超阈值且改写收益≥20% 才压缩
     control: number
     placeholder: "0"
     zero_or_range: { min: 2000, max: 200000 }
 
   agent.context.window_tokens:
-    label: 模型上下文窗口（token）
-    description: 0 = 自动读取 provider /models；不暴露时填模型文档值
+    label: 模型上下文硬窗口（token）
+    description: 0 = 自动读取 provider /models；只作硬安全上限（85%），不会放大工作预算
     control: number
     placeholder: "0"
     zero_or_range: { min: 2000, max: 2000000 }

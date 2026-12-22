@@ -10,6 +10,7 @@ import {
   DESKTOP_LYRICS_MODES,
   JUDGE_MODES,
   LYRICS_IDENTITY_MODES,
+  WEBFETCH_PROVIDERS,
   WEBSEARCH_PROVIDERS,
 } from './schema.js';
 import { resolveCommand, resolvePath } from './paths.js';
@@ -22,6 +23,7 @@ export type AlignComputeType = (typeof ALIGN_COMPUTE_TYPES)[number];
 export type AlignLanguage = (typeof ALIGN_LANGUAGES)[number];
 export type AlignSeparateMode = (typeof ALIGN_SEPARATE_MODES)[number];
 export type WebSearchProviderId = (typeof WEBSEARCH_PROVIDERS)[number];
+export type WebFetchProviderId = (typeof WEBFETCH_PROVIDERS)[number];
 export type LyricsIdentityMode = (typeof LYRICS_IDENTITY_MODES)[number];
 
 export interface AyakaConfig {
@@ -132,6 +134,10 @@ export interface AyakaConfig {
     };
     websearch: {
       provider: WebSearchProviderId;
+      apiKey: string;
+    };
+    webfetch: {
+      provider: WebFetchProviderId;
       apiKey: string;
     };
   };
@@ -364,6 +370,10 @@ export function resolveConfig(parsed: ParsedConfig, context: ResolveContext): Ay
       websearch: {
         provider: parsed.agent.websearch.provider,
         apiKey: parsed.agent.websearch.api_key,
+      },
+      webfetch: {
+        provider: parsed.agent.webfetch.provider,
+        apiKey: parsed.agent.webfetch.api_key,
       },
     },
     ai: {

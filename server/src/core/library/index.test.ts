@@ -28,7 +28,7 @@ function item(id: string, extra?: Record<string, unknown>): MusicItem {
 
 test('migration：建表且 user_version 递增，重复 open 不重复迁移', () => {
   const { db, dir } = tmpDb();
-  assert.equal(db.pragma('user_version', { simple: true }), 29);
+  assert.equal(db.pragma('user_version', { simple: true }), 30);
   const tables = (db.prepare("SELECT name FROM sqlite_master WHERE type='table'").all() as Array<{ name: string }>).map(
     (r) => r.name,
   );
@@ -38,7 +38,7 @@ test('migration：建表且 user_version 递增，重复 open 不重复迁移', 
   assert.ok(!tables.includes('settings'), 'v8 应删除旧 settings 表');
   db.close();
   const db2 = openStore(path.join(dir, 'test.db'));
-  assert.equal(db2.pragma('user_version', { simple: true }), 29);
+  assert.equal(db2.pragma('user_version', { simple: true }), 30);
   db2.close();
 });
 

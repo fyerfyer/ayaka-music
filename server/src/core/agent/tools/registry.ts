@@ -17,12 +17,15 @@ import type { TasteService } from '../taste/index.js';
 import type { SkillRegistry } from '../skills.js';
 import type { SourcePolicy } from '../../plugin-host/source-policy.js';
 import type { ToolSpec } from './spec.js';
-import { createSearchMusicTool } from './search-music.js';
+import { createSearchMusicTools } from './search-music.js';
 import { createSearchArtistsTool } from './search-artists.js';
 import { createAnalyzeTrackTool } from './similar-tools.js';
 import { createGetArtistWorksTool } from './artist-works.js';
 import { createImportUrlTool } from './import-url.js';
-import { createWebSearchTool } from './web-search.js';
+import { createWebSearchTools } from './web-search.js';
+import { createWebFetchTool } from './web-fetch.js';
+import type { WebPageFetcher } from '../web-fetch/fetch.js';
+import type { WebFetchProvider } from '../web-fetch/types.js';
 import { createListenbrainzSimilarTool } from './listenbrainz-similar.js';
 import { createExternalSearchTool } from './external-search.js';
 import { createCollectTracksTool } from './collect-tracks.js';
@@ -59,6 +62,10 @@ export interface AgentToolDeps {
   ): Promise<PageResult<MusicItem>>;
   importFromUrl(url: string): Promise<{ platform: string; items: MusicItem[] } | null>;
   webSearch: WebSearchProvider | null;
+  /** 网页正文读取 provider；未传时使用 fetchPage/默认本地抓取器。 */
+  webFetch?: WebFetchProvider | null;
+  /** 测试可注入网页抓取器（保留兼容；provider 未传时生效）。 */
+  fetchPage?: WebPageFetcher;
   /** 外部元数据/相似源；缺省时不注册 external_search / listenbrainz_similar。 */
   knowledge?: {
     externalSearch(input: ExternalSearchRequest): Promise<ExternalSearchResponse>;
@@ -101,8 +108,11 @@ export interface AgentToolDeps {
 }
 
 export function createAgentToolSpecs(deps: AgentToolDeps): ToolSpec[] {
+  const searchMusicTools = createSearchMusicTools(deps);
+  const webSearchTools = createWebSearchTools(deps);
   const readOnly: ToolSpec[] = [
-    createSearchMusicTool(deps),
+    searchMusicTools.single,
+    searchMusicTools.batch,
     createSearchArtistsTool(deps),
     createGetArtistWorksTool(deps),
     createAnalyzeTrackTool({
@@ -113,7 +123,15 @@ export function createAgentToolSpecs(deps: AgentToolDeps): ToolSpec[] {
       ...(deps.audio ? { audio: deps.audio } : {}),
     }),
     createImportUrlTool(deps),
-    createWebSearchTool(deps),
+    webSearchTools.single,
+    webSearchTools.batch,
+    createWebFetchTool(
+      deps.webFetch !== undefined
+        ? { provider: deps.webFetch }
+        : deps.fetchPage
+          ? { fetchPage: deps.fetchPage }
+          : {},
+    ),
     ...(deps.knowledge?.similarArtists
       ? [
           createListenbrainzSimilarTool({

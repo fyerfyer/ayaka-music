@@ -5,9 +5,17 @@
 import { z } from 'zod';
 import type { MusicItem } from '@ayaka-music-pipe/plugin-sdk';
 
+/** 上游单次检索条数（search_music 上游页大小，工具层再按页切片） */
 export const SEARCH_MUSIC_MAX_ITEMS = 30;
+/** search_music 工具页大小 */
+export const SEARCH_MUSIC_PAGE_SIZE = 10;
+export const SEARCH_MUSIC_POOL_TTL_MS = 5 * 60_000;
+/** 纯只读网络/检索工具的结果缓存 TTL（重复相同入参直接复用，写操作后清空）。 */
+export const READ_TOOL_CACHE_TTL_MS = 5 * 60_000;
+/** 依赖可变本地状态（library/subscriptions）/短时效读结果的缓存 TTL。 */
+export const STATE_TOOL_CACHE_TTL_MS = 60_000;
+export const SEARCH_MUSIC_POOL_MAX_ENTRIES = 30;
 export const ARTIST_WORKS_MAX_ITEMS = 20;
-export const WEB_SEARCH_MAX_RESULTS = 8;
 /** 写工具单次批量上限（防模型一口气塞几百条刷爆队列/下载器） */
 export const WRITE_TOOLS_MAX_ITEMS = 30;
 
@@ -152,4 +160,15 @@ export function formatSlimItemsForModel(items: SlimMusicItem[], max = 30): strin
       return `${i + 1}. [${item.platform}/${item.id}] ${item.title} — ${item.artist}${published}${flags}`;
     })
     .join('\n');
+}
+
+/** 按 UTF-16 长度截断但避免把代理对（emoji/罕见汉字）切成孤立 high surrogate。 */
+export function sliceTextSafe(text: string, maxChars: number): string {
+  if (!Number.isFinite(maxChars) || maxChars <= 0) return '';
+  let end = Math.min(text.length, Math.floor(maxChars));
+  if (end > 0 && end < text.length) {
+    const last = text.charCodeAt(end - 1);
+    if (last >= 0xd800 && last <= 0xdbff) end -= 1;
+  }
+  return text.slice(0, end);
 }

@@ -1,0 +1,9 @@
+ALTER TABLE agent_runs DROP COLUMN cache_read_tokens;
+ALTER TABLE agent_runs DROP COLUMN reasoning_tokens;
+ALTER TABLE agent_runs DROP COLUMN context_budget_tokens;
+ALTER TABLE agent_runs DROP COLUMN context_window_tokens;
+ALTER TABLE agent_runs DROP COLUMN context_budget_source;
+ALTER TABLE agent_steps DROP COLUMN cache_read_tokens;
+ALTER TABLE agent_steps DROP COLUMN reasoning_tokens;
+ALTER TABLE agent_steps DROP COLUMN output_bytes;
+ALTER TABLE agent_steps DROP COLUMN model_output_bytes;

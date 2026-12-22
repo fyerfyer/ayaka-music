@@ -11,7 +11,8 @@ export const ALIGN_DEVICES = ['auto', 'cpu', 'cuda'] as const;
 export const ALIGN_SEPARATE_MODES = ['off', 'auto', 'always'] as const;
 export const ALIGN_LANGUAGES = ['auto', 'ja', 'zh', 'en'] as const;
 export const ALIGN_COMPUTE_TYPES = ['auto', 'int8', 'float32', 'int8_float32'] as const;
-export const WEBSEARCH_PROVIDERS = ['tavily'] as const;
+export const WEBSEARCH_PROVIDERS = ['tavily', 'tinyfish'] as const;
+export const WEBFETCH_PROVIDERS = ['local', 'auto', 'tinyfish'] as const;
 export const LYRICS_IDENTITY_MODES = ['llm', 'tags'] as const;
 export const LRCAPI_DEFAULT_BASE = 'http://127.0.0.1:28883';
 export const LRCLIB_DEFAULT_BASE = 'https://lrclib.net';
@@ -130,14 +131,14 @@ const redisSchema = z
 
 const contextSchema = z
   .strictObject({
-    /** 0 = 自动（按模型窗口 / provider /models 推） */
+    /** 0 = 自动（按模型硬窗口预留 15%/至少 16k；探测失败回退 128k）；与显式 budget 不同 */
     budget_tokens: z.coerce
       .number()
       .int()
       .nonnegative()
       .refine((v) => v === 0 || (v >= 2_000 && v <= 200_000), '必须是 0 或 2000-200000')
       .default(0),
-    /** 0 = 自动读取 provider /models */
+    /** 0 = 自动读取 provider /models；只作模型硬上限（85%），不放大工作预算 */
     window_tokens: z.coerce
       .number()
       .int()
@@ -157,6 +158,13 @@ const skillsSchema = z
 const webSearchSchema = z
   .strictObject({
     provider: z.enum(WEBSEARCH_PROVIDERS).default('tavily'),
+    api_key: z.string().default(''),
+  })
+  .prefault({});
+
+const webFetchSchema = z
+  .strictObject({
+    provider: z.enum(WEBFETCH_PROVIDERS).default('local'),
     api_key: z.string().default(''),
   })
   .prefault({});
@@ -201,6 +209,7 @@ const agentSchema = z
     knowledge: knowledgeSchema,
     taste: tasteSchema,
     websearch: webSearchSchema,
+    webfetch: webFetchSchema,
   })
   .prefault({});
 

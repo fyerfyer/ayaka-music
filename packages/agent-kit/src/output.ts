@@ -4,7 +4,7 @@
  */
 import type { ToolModelOutput, ToolSpec } from './tool.js';
 
-export const DEFAULT_MAX_OUTPUT_BYTES = 256 * 1024;
+export const DEFAULT_MAX_OUTPUT_BYTES = 64 * 1024;
 export const DEFAULT_TRUNCATION_MARKER = '\n\n…[输出已截断：超过模型上下文上限]';
 
 function decodeWithoutReplacement(buffer: Uint8Array): string {

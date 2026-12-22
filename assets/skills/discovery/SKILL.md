@@ -9,8 +9,9 @@ description: 泛推荐流程：用户说“推荐一些/最近/最新/热门/某
 
 - 精确歌名/歌手/链接/图片 → `catalog-search`。
 - 给一首歌/艺人找相似 → `similar-music`。
-- 找全某会社/系列/企划/艺人作品 → `music-domains`（加载对应领域子 Skill）。
-- “推荐一些 JPOP/少女乐队/动漫/术曲”等 → 本 Skill + 按需 `music-domains/<领域>`。
+- 某会社/系列/企划/番剧的歌曲/主题歌/OP/ED/相关歌曲（未明确说只要几首）→ `music-domains` 完整目录流程（默认找全，加载对应领域子 Skill）。
+- 用户明确说“推荐几首/来几首/代表性的/只要几首”或泛门类推荐（“推荐一些 JPOP/少女乐队/动漫/术曲”）→ 留在本 Skill 选 3–8 首代表曲，按下方流程召回与取舍。
+- “推荐一些 JPOP/少女乐队/动漫/术曲”等 → 本 Skill + 按需加载 `music-domains/<领域>` 的领域知识。
 
 ## 口味与召回
 
@@ -25,7 +26,7 @@ description: 泛推荐流程：用户说“推荐一些/最近/最新/热门/某
 - 可播放优先；VIP/不可播如实标注并用 `find_playable_alternative` 找替代；不要把 VIP 组称为“可直接播放”。
 - 丢听书/广播剧/有声书、伴奏/纯音乐/卡拉OK/切片、合成音原曲（术曲翻唱见 `vocaloid-covers`）；AI 翻唱默认保留，除非用户明确不要。
 - 推荐理由写可验证证据（同 Producer/风格标签/音频画像/LB 邻居/同场景/近期发布/新面孔），不要只写“相似”。
-- 最新/最近类请求：`web_search` 取线索（可传 timeRange，all=不限），再用 `search_music sort:'latest'/timeRange` 验证；不要凭记忆编造新歌或日期。
+- 最新/最近类请求：用一次 `web_search` 取线索（带 `timeRange`，all=不限），再用 `search_music sort:'latest'/timeRange` 验证并核对发布日期；需要读完整列表/正文时对结果 URL 用 `web_fetch`（`page` 只翻搜索结果）。不要凭记忆编造新歌或日期。**停止条件**：同一意图不要换同义 query 重复搜；`search_music` 默认看第 1 页，足够就停，只有缺失时才传 `page`/`nextPage`；仍找不到标“未验证/音源缺失”。
 
 ## 输出
 

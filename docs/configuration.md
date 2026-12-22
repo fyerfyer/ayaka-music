@@ -164,8 +164,8 @@ agent:
   max_steps: 50       # 1–50; reaching the cap forces a text summary, empty result is recorded as incomplete
   require_approval: true
   context:
-    budget_tokens: 0      # 0 = automatic
-    window_tokens: 0      # 0 = detect from provider /models
+    budget_tokens: 0      # 0 = automatic (window minus max(15%, 16k); falls back to 128k if window unknown; compacts above 75% only when a rewrite saves at least 20%)
+    window_tokens: 0      # 0 = detect from provider /models; hard ceiling only (85%), never inflates working budget
   skills:
     dirs: [../assets/skills, skills]
   preferences:
@@ -180,8 +180,11 @@ agent:
     timeout_ms: 6000
     cache_ttl_hours: 168
   websearch:
-    provider: tavily
-    api_key: ${AYAKA_WEBSEARCH_API_KEY}
+    provider: tavily            # tavily | tinyfish
+    api_key: ${AYAKA_WEBSEARCH_API_KEY}  # TinyFish: ${TINYFISH_API_KEY}
+  webfetch:
+    provider: local             # local | auto | tinyfish
+    api_key: ${TINYFISH_API_KEY}
 
 ai:
   base_url: https://api.deepseek.com
@@ -189,7 +192,9 @@ ai:
   model: deepseek-flash
 ```
 
-`ai.*` powers lyrics identity extraction, translation, judges and the agent. Use a low-latency OpenAI-compatible endpoint; slow relays cause lyric and agent timeouts. `agent.websearch` is optional and only used by tools that need web results.
+`ai.*` powers lyrics identity extraction, translation, judges and the agent. Use a low-latency OpenAI-compatible endpoint; slow relays cause lyric and agent timeouts. `agent.websearch` is optional and only used by tools that need web results. `agent.websearch.provider` accepts `tavily` (default) or `tinyfish`; the key is read from `agent.websearch.api_key` (use `${AYAKA_WEBSEARCH_API_KEY}` or `${TINYFISH_API_KEY}` interpolation from `.env`). TinyFish maps the model-written `objective` unchanged to `purpose`, `timeRange` to `recency_minutes` (day/week/month/year), `topic: news` to `domain_type: news`, and paginates with zero-based `page`. Changes saved in the settings page take effect on the next call/run; manual edits to `config/ayaka.yaml` require restarting the service.
+
+`agent.webfetch` configures `web_fetch`. `provider: local` (default) uses the local URL safety checks and linkedom/Readability extraction; `auto` tries local first and falls back to TinyFish only when local fails (including local DNS lookup failure) or returns whitespace-only content; invalid/non-http(s)/credential/localhost/literal-private URLs are statically rejected before anything is sent, and hostnames that resolve to non-public addresses locally are rejected by local safety without fallback; without a key it behaves like `local`. `tinyfish` requires `agent.webfetch.api_key` (use `${TINYFISH_API_KEY}` interpolation) and still runs the static URL check before sending. `auto`/`tinyfish` do not send localhost/private literal/credential/invalid URLs to TinyFish. The key is sent as `X-API-Key` to `POST https://api.fetch.tinyfish.ai` with `urls: [url]`, `format: 'markdown'` and `per_url_timeout_ms`. `web_fetch` accepts `maxChars` 500–6000 (default 4000) and `focus` (≤200 chars; deterministic token matching keeps matching paragraphs, Markdown heading sections and table rows in document order, falling back to truncated body text when nothing matches); with `focus`, up to 12000 characters of source are fetched before filtering. Changes saved in the settings page take effect on the next call/run; manual edits to `config/ayaka.yaml` require restarting the service.
 
 ### `downloads`, `local`, `playback`, `tools`
 

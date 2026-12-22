@@ -23,6 +23,7 @@ import type { DesktopLyricsBridge } from '../../../core/desktop-lyrics/index.js'
 import type { LlmChat } from '../../../core/llm/gateway.js';
 import { createJevClient } from '../../../core/llm/jev.js';
 import { resolveWebSearchProvider } from '../../../core/agent/web-search/provider.js';
+import { resolveWebFetchProvider } from '../../../core/agent/web-fetch/provider.js';
 import { LrcApiSource } from '../../../core/lyrics/providers/lrcapi.js';
 import { LrclibSource } from '../../../core/lyrics/providers/lrclib.js';
 
@@ -113,6 +114,25 @@ async function testService(
       return {
         message: `连接成功（${provider.id}）`,
         detail: results[0] ? `${results[0].title} · ${results[0].url}` : '请求成功但没有结果',
+      };
+    }
+    case 'webfetch': {
+      const provider = resolveWebFetchProvider((key) => store.getFlat(key));
+      if (!provider) {
+        throw statusError(
+          400,
+          '未配置 TinyFish API Key（config/ayaka.yaml 的 agent.webfetch.api_key）',
+        );
+      }
+      const page = await provider.fetch('https://example.com', {
+        maxChars: 500,
+        timeoutMs: 10_000,
+      });
+      const snippet = page.content.replace(/\s+/g, ' ').trim().slice(0, 120);
+      const detail = `${page.title?.trim() || page.finalUrl}${snippet ? ` · ${snippet}` : ''}`;
+      return {
+        message: `读取成功（${provider.id}）`,
+        detail: detail.slice(0, 200),
       };
     }
     case 'jev': {

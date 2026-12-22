@@ -30,6 +30,7 @@ export function createTavilyProvider(options: {
       const res = await fetchImpl(TAVILY_ENDPOINT, {
         method: 'POST',
         headers: { 'content-type': 'application/json' },
+        ...(searchOptions.signal ? { signal: searchOptions.signal } : {}),
         body: JSON.stringify({
           api_key: options.apiKey,
           query,

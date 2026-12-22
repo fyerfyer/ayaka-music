@@ -8,12 +8,13 @@ description: 精确/半精确音乐检索的根流程：用户给出歌名、歌
 ## 顺序
 
 1. **有链接/BV 号**：直接 `import_url`；失败再 `search_music`。
-2. **有歌名/歌手**：`search_music`（可带 `platforms`）；先看标题/艺人是否命中，再看 `playable`。
+2. **有歌名/歌手**：直接用 `search_music`（可带 `platforms`，精确曲名/歌手验证可传 `limit=3` 减少无关结果），已知曲名不必先 `web_search`；先看第 1 页标题/艺人是否命中，再看 `playable`；只有第 1 页不足（缺失/不可播放/不匹配/仅短版或试听）时才传 `page`/`nextPage` 或换更精准 query。**停止条件**：找到完整可播放的最佳条目即停止，不要对已满足的曲目反复换 query/换说法重搜；同一曲目已有明确缺失/不可播证据时停止多组近义 query 重搜，不要重复提交相同 query，直接标注未验证/音源缺失或给替代；确实查不到标“未验证/音源缺失”，不要编造。
 3. **只有歌手/频道/UP 主名**：先 `search_artists`，再 `get_artist_works`；不要用 `search_music` 硬搜歌手名后拿同歌手其他歌凑数。类别/合集（唱见、VTuber、歌枠、翻唱合集）直接用 `search_artists` 的原始结果，必要时补搜字面合集词；不要先跑 LLM 规划。
-4. **多义/模糊**：同一名字对应多位艺人、原曲 vs 翻唱、同名不同版本时，用 `request_clarification` 给 2–4 个候选。
-5. **不可播放**：VIP/无版权/下架条目如实标注；需要替代时走 `vip-alternative`，不要绕过 DRM。
-6. **完整目录/作品全表**：用户要“某会社/系列/企划/艺人的歌全列出来/找全主题歌”时，转到 `music-domains` 的完整目录规则（按领域加载子 Skill），不要只搜一次就交付。
-7. **输出**：用 `present_recommendations` 或简短列表；`platform/id` 必须来自工具结果。
+4. **需要外部线索时**：只有实体/曲名未知、结果缺失或需要消歧时才用 `web_search`/`web_search_batch`；已有确认结果不重复搜；需要完整列表/表格/正文时对结果 URL 用 `web_fetch` 读取（`page` 只翻搜索结果，不展开网页）。网页正文只是线索，`platform/id` 仍必须来自音源工具结果。
+5. **多义/模糊**：同一名字对应多位艺人、原曲 vs 翻唱、同名不同版本时，用 `request_clarification` 给 2–4 个候选。
+6. **不可播放**：VIP/无版权/下架条目如实标注；需要替代时走 `vip-alternative`，不要绕过 DRM。
+7. **完整目录/作品全表**：明确指向某会社/系列/企划/番剧的歌曲、主题歌、OP/ED 或相关歌曲时，默认转到 `music-domains` 的完整目录规则（按领域加载子 Skill）；只有明确说“推荐几首/代表性的/只要几首”或泛门类推荐才按 `discovery` 抽样。
+8. **输出**：用 `present_recommendations` 或简短列表；`platform/id` 必须来自工具结果。
 
 ## 图片/截图
 

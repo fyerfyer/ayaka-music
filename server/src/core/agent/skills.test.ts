@@ -129,6 +129,12 @@ test('内置 Skills：music-domains 领域层级与无悬空引用', () => {
   assert.equal(registry.get('podcast-subscription')?.parent, undefined);
   assert.match(registry.get('music-domains')?.content ?? '', /collect_tracks/);
   assert.match(registry.get('music-domains')?.content ?? '', /完整目录/);
+  assert.match(registry.get('music-domains')?.content ?? '', /默认按完整目录处理/);
+  assert.match(registry.get('music-domains')?.content ?? '', /推荐几首/);
+  assert.match(registry.get('galgame')?.content ?? '', /默认走完整目录流程/);
+  assert.match(registry.get('galgame')?.content ?? '', /推荐几首/);
+  assert.match(registry.get('discovery')?.content ?? '', /完整目录流程/);
+  assert.match(registry.get('discovery')?.content ?? '', /推荐几首/);
   assert.match(registry.get('galgame')?.content ?? '', /present_recommendations/);
   assert.match(registry.get('galgame')?.content ?? '', /纯k|ニコカラ/);
   assert.ok(
@@ -139,6 +145,91 @@ test('内置 Skills：music-domains 领域层级与无悬空引用', () => {
     (registry.get('discovery')?.content.length ?? 0) < 4096,
     'discovery 应保持精简',
   );
+});
+
+test('内置 Skills：搜索停止条件、分页与证据规则', () => {
+  const assets = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../../../assets/skills');
+  const registry = loadSkills(assets);
+  const content = (name: string) => registry.get(name)?.content ?? '';
+
+  const musicDomains = content('music-domains');
+  assert.match(musicDomains, /找到合格版本立即停止/);
+  assert.match(musicDomains, /不设硬次数上限/);
+  assert.match(musicDomains, /可播放的完整版/);
+  assert.match(musicDomains, /web_search_batch/);
+  assert.match(musicDomains, /search_music_batch/);
+  assert.match(musicDomains, /web_fetch/);
+  assert.match(musicDomains, /page=2.*网页正文|不要用 `page=2` 期待展开同一网页正文/);
+  assert.match(musicDomains, /已知曲名/);
+  assert.match(musicDomains, /未验证/);
+  assert.match(musicDomains, /page=2|nextPage/);
+  assert.match(musicDomains, /present_recommendations/);
+  assert.match(musicDomains, /limit=3/);
+  assert.match(musicDomains, /重复提交相同 query/);
+  assert.match(musicDomains, /明确缺失\/不可播证据.*停止.*近义/);
+  assert.doesNotMatch(musicDomains, /最多一次|3–8 首代表曲/);
+
+  const galgame = content('galgame');
+  assert.match(galgame, /web_search_batch/);
+  assert.match(galgame, /search_music_batch/);
+  assert.match(galgame, /web_fetch/);
+  assert.match(galgame, /page=2.*网页正文|不要用 `page=2` 展开同一网页正文/);
+  assert.match(galgame, /不设硬次数上限/);
+  assert.match(galgame, /可播放的完整版/);
+  assert.match(galgame, /找到明确合格版本立即停止/);
+  assert.match(galgame, /直接用 `search_music`/);
+  assert.match(galgame, /未验证/);
+  assert.match(galgame, /page=2|nextPage/);
+  assert.match(galgame, /角色曲|插入曲/);
+  assert.match(galgame, /limit=3/);
+  assert.match(galgame, /重复提交.*query/);
+  assert.match(galgame, /明确缺失\/不可播证据.*停止.*近义/);
+  assert.doesNotMatch(galgame, /最多一次/);
+
+  const anime = content('anime');
+  assert.match(anime, /web_search_batch/);
+  assert.match(anime, /search_music_batch/);
+  assert.match(anime, /web_fetch/);
+  assert.match(anime, /不设硬次数上限/);
+  assert.match(anime, /可播放的完整版/);
+  assert.match(anime, /找到合格完整可播放版本立即停止/);
+  assert.match(anime, /直接用 `search_music`|用 `search_music`/);
+  assert.match(anime, /page=2|nextPage/);
+  assert.match(anime, /未验证/);
+  assert.match(anime, /角色歌\/OST/);
+  assert.doesNotMatch(anime, /最多一次/);
+
+  const discovery = content('discovery');
+  assert.match(discovery, /停止条件/);
+  assert.match(discovery, /timeRange/);
+  assert.match(discovery, /sort:'latest'/);
+  assert.match(discovery, /不要.*重复/);
+  assert.match(discovery, /page/);
+  assert.match(discovery, /未验证/);
+  assert.match(discovery, /catalog-search/);
+  assert.match(discovery, /similar-music/);
+  assert.match(discovery, /默认找全/);
+  assert.match(discovery, /推荐几首/);
+
+  const catalog = content('catalog-search');
+  assert.match(catalog, /已知曲名/);
+  assert.match(catalog, /停止条件/);
+  assert.match(catalog, /直接用 `search_music`/);
+  assert.match(catalog, /只有.*未知.*web_search/);
+  assert.match(catalog, /web_search_batch/);
+  assert.match(catalog, /web_fetch/);
+  assert.match(catalog, /page.*nextPage/);
+  assert.match(catalog, /默认转到 `music-domains` 的完整目录规则/);
+  assert.match(catalog, /推荐几首/);
+  assert.match(catalog, /不要.*反复/);
+  assert.match(catalog, /未验证\/音源缺失/);
+  assert.match(catalog, /limit=3/);
+  assert.match(catalog, /不要重复提交相同 query/);
+  assert.match(catalog, /明确缺失\/不可播证据.*停止.*近义/);
+
+  for (const name of ['music-domains', 'galgame', 'anime', 'discovery', 'catalog-search']) {
+    assert.ok((content(name).length ?? 0) < 4096, `${name} 应保持精简`);
+  }
 });
 
 test('loadSkills：scripts/ 作为附带资源加载，不进入正文', () => {

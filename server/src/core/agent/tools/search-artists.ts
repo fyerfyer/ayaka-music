@@ -7,7 +7,7 @@ import { createTool } from './spec.js';
 import { z } from 'zod';
 import type { SearchType } from '@ayaka-music-pipe/plugin-sdk';
 import type { SearchAllResponse, SearchOptions } from '../../search/types.js';
-import { slimArtistItemSchema } from './shared.js';
+import { READ_TOOL_CACHE_TTL_MS, slimArtistItemSchema } from './shared.js';
 
 export interface SearchArtistsDeps {
   searchAll(
@@ -42,6 +42,8 @@ export function createSearchArtistsTool(deps: SearchArtistsDeps) {
       sourceErrors: z.record(z.string(), z.string()),
       error: z.string().optional(),
     }),
+    maxOutputBytes: 6 * 1024,
+    cacheTtlMs: READ_TOOL_CACHE_TTL_MS,
     execute: async (input, options: { abortSignal?: AbortSignal } = {}) => {
       try {
         const res = await deps.searchAll(input.query, input.page, 'artist', input.platforms, {
@@ -117,6 +119,13 @@ export function createSearchArtistsTool(deps: SearchArtistsDeps) {
             : '') +
           (output.error ? `\n${output.error}` : ''),
       };
+    },
+    summarize: (output) => {
+      const top = output.artists
+        .slice(0, 3)
+        .map((artist) => `${artist.name} [${artist.platform}/${artist.id}]`)
+        .join('、');
+      return `歌手/频道 ${output.artists.length} 个${top ? `：${top}` : ''}`;
     },
   });
 }

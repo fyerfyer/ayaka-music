@@ -106,6 +106,25 @@ test('buildSystemPrompt：全局不变量始终存在，不依赖具体工具是
   assert.match(prompt, /优先推荐可播放条目/);
   assert.match(prompt, /写操作会真实落库\/入队\/下载/);
   assert.match(prompt, /收尾必须有文本说明/);
+  assert.match(prompt, /分页/);
+  assert.match(prompt, /停止条件/);
+  assert.match(prompt, /`page`\/`nextPage`\/`offset`/);
+  assert.match(prompt, /未验证\/音源缺失/);
+  assert.match(prompt, /不要.*反复/);
+  assert.match(prompt, /默认按完整目录处理/);
+  assert.match(prompt, /推荐几首/);
+  assert.match(prompt, /可播放的完整版/);
+  assert.match(prompt, /不设硬次数上限/);
+  assert.match(prompt, /web_search_batch/);
+  assert.match(
+    prompt,
+    /Call web_search before answering unless you're certain the answer can't have changed since your training cutoff\./,
+  );
+  assert.match(prompt, /`objective`/);
+  assert.match(prompt, /search_music_batch/);
+  assert.match(prompt, /web_fetch/);
+  assert.match(prompt, /page.*不会展开网页正文|不会展开网页正文/);
+  assert.doesNotMatch(prompt, /只有明确要求|只有明确说.*才走完整目录|推荐 ≠ 找全/);
   assert.doesNotMatch(prompt, /单轮工具调用控制在 6 次以内/);
   assert.doesNotMatch(prompt, /不要调用工具，也不要在正文里输出/);
 });

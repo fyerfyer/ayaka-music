@@ -5,7 +5,7 @@
 import { createTool } from './spec.js';
 import { z } from 'zod';
 import type { MusicItem, PageResult } from '@ayaka-music-pipe/plugin-sdk';
-import { ARTIST_WORKS_MAX_ITEMS, formatSlimItemsForModel, slimMusicItem, slimMusicItemSchema, toolError } from './shared.js';
+import { ARTIST_WORKS_MAX_ITEMS, READ_TOOL_CACHE_TTL_MS, formatSlimItemsForModel, slimMusicItem, slimMusicItemSchema, toolError } from './shared.js';
 
 export interface GetArtistWorksDeps {
   getArtistWorks(
@@ -31,6 +31,8 @@ export function createGetArtistWorksTool(deps: GetArtistWorksDeps) {
       isEnd: z.boolean(),
       error: z.string().optional(),
     }),
+    maxOutputBytes: 6 * 1024,
+    cacheTtlMs: READ_TOOL_CACHE_TTL_MS,
     execute: async (input) => {
       try {
         const res = await deps.getArtistWorks(
@@ -48,5 +50,12 @@ export function createGetArtistWorksTool(deps: GetArtistWorksDeps) {
         `${output.items.length} 条作品${output.isEnd ? '（已到末页）' : '（还有下一页）'}\n` +
         formatSlimItemsForModel(output.items, ARTIST_WORKS_MAX_ITEMS),
     }),
+    summarize: (output) => {
+      const top = output.items
+        .slice(0, 3)
+        .map((item) => `${item.title} — ${item.artist} [${item.platform}/${item.id}]`)
+        .join('；');
+      return `作品 ${output.items.length} 条（isEnd=${String(output.isEnd)}）${top ? `：${top}` : ''}`;
+    },
   });
 }

@@ -13,6 +13,7 @@ export interface LoadSkillDeps {
 export function createLoadSkillTool(deps: LoadSkillDeps) {
   return createTool({
     id: 'load_skill',
+    cacheTtlMs: 5 * 60_000,
     description:
       '读取领域 playbook 正文（Markdown）。当任务涉及多步流程或领域规则时，按 system prompt 的 Skills 列表传 name；' +
       '根 Skill 会返回 children（子技能）、references（可继续读取的参考文件）与 scripts（附带脚本，仅展示，不自动执行）。' +
@@ -89,6 +90,12 @@ export function createLoadSkillTool(deps: LoadSkillDeps) {
           .filter(Boolean)
           .join('\n'),
       };
+    },
+    summarize: (output) => {
+      const result = output as { name?: string; content?: string; error?: string };
+      return result.error
+        ? `Skill ${result.name ?? '未知'} 失败：${result.error}`
+        : `Skill ${result.name ?? '未知'} 正文 ${result.content?.length ?? 0} 字`;
     },
   });
 }

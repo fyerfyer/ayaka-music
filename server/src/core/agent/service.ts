@@ -40,8 +40,14 @@ import {
   type ResumableStreamsPort,
 } from './streaming.js';
 import { resolveContextBudget } from './context/budget.js';
-import { resolveToolSpecs, type AgentToolInjection } from '@ayaka-music-pipe/agent-kit';
-import { buildContext, pruneModelMessages } from './context/builder.js';
+import {
+  resolveToolSpecs,
+  sanitizeIncompleteToolCalls,
+  stripStaleImages,
+  ToolResultCache,
+  type AgentToolInjection,
+} from '@ayaka-music-pipe/agent-kit';
+import { LoopContextManager } from './context/compactor.js';
 import { createAgentToolSpecs } from './tools/registry.js';
 import { ToolExecutor } from './tools/executor.js';
 import { findRecentItem, listRecentItems, rememberItems } from './tools/recent-results.js';
@@ -50,6 +56,7 @@ import { createTasteService, type TasteService } from './taste/index.js';
 import type { SubscriptionDiscoveryService } from '../subscriptions/discovery/index.js';
 import type { SubscriptionService } from '../subscriptions/service.js';
 import { resolveWebSearchProvider } from './web-search/provider.js';
+import { resolveWebFetchProvider } from './web-fetch/provider.js';
 import { loadSkills, type SkillRegistry } from './skills.js';
 import { getConfig } from '../../config/index.js';
 import { ThreadStore, extractTitle, generateThreadTitle, toMessageRow } from './threads.js';
@@ -113,6 +120,8 @@ export class AgentService {
   private readonly taste: TasteService;
   private readonly modelInfo = new ModelInfoCache();
   private readonly streams: ResumableStreamsPort;
+  /** 只读工具成功结果缓存（跨 run 复用；写工具成功/失败重试不缓存，写操作后清空）。 */
+  private readonly toolResultCache = new ToolResultCache({ maxEntries: 500 });
   private promptValidated = false;
 
   constructor(
@@ -218,9 +227,47 @@ export class AgentService {
       }
       const promptVersion = computePromptVersion(promptSkills);
       const toolsetHashValue = toolsetHash(specs);
+      const lastRun = this.services.runStore?.listRuns(threadId, 1)[0];
+      const budget = resolveContextBudget({
+        configuredBudget: this.numberSetting('agent.context.budget_tokens'),
+        configuredWindow: this.numberSetting('agent.context.window_tokens'),
+        providerWindow: await this.modelInfo.contextWindow(llmConfig).catch(() => null),
+      });
+      const contextManager = new LoopContextManager({
+        budget,
+        onCompaction: (event) => recorder?.compaction(event),
+      });
+      const runRecorder = new RunRecorder(this.services.runStore, {
+        runId,
+        threadId,
+        model: llmConfig.model,
+        promptVersion,
+        toolsetHash: toolsetHashValue,
+        contextBudget: {
+          workingBudget: budget.workingBudget,
+          hardWindow: budget.hardWindow,
+          source: budget.source,
+        },
+      });
+      recorder = runRecorder;
+      runRecorder.start();
       // 工具 trace 统一走 AI SDK 的 onToolExecutionStart/End；ToolExecutor 不再重复记录，
       // 否则每个 tool step 会在 agent_steps 里落两行（实测）。
-      const executor = new ToolExecutor();
+      const executor = new ToolExecutor(
+        {},
+        {
+          cache: this.toolResultCache,
+          onToolOutput: (observation) => {
+            if (observation.summary) {
+              contextManager.rememberToolSummary(observation.toolCallId, observation.summary);
+            }
+            runRecorder.recordToolMetrics(observation.toolCallId, {
+              outputBytes: observation.outputBytes,
+              modelOutputBytes: observation.modelOutputBytes,
+            });
+          },
+        },
+      );
       const tools = executor.buildAll(specs);
       const toolApproval = executor.approvalConfig(specs, this.approvalEnabled());
       const plugins = this.manager
@@ -241,47 +288,33 @@ export class AgentService {
           vocaloidCoverOnly: getConfig().agent.preferences.vocaloidCoverOnly,
         },
       });
-      const lastRun = this.services.runStore?.listRuns(threadId, 1)[0];
-      const budget = resolveContextBudget({
-        configuredBudget: this.numberSetting('agent.context.budget_tokens'),
-        configuredWindow: this.numberSetting('agent.context.window_tokens'),
-        providerWindow: await this.modelInfo.contextWindow(llmConfig).catch(() => null),
-      });
-      const toolSummarizers = Object.fromEntries(
-        specs
-          .filter((spec) => spec.summarize)
-          .map((spec) => [spec.id, (output: unknown) => spec.summarize!(output as never)]),
-      );
-      const context = buildContext(messages, {
-        inputBudgetTokens: budget.budget,
-        // 用最后一个 step 的 input_tokens 做预算；input_tokens 是整轮累计成本，不能混用。
-        lastInputTokens: lastRun?.last_input_tokens ?? null,
-        toolSummarizers,
-      });
       log.debug(
-        { budget: budget.budget, source: budget.source, window: budget.window, context: context.basis },
+        {
+          workingBudget: budget.workingBudget,
+          triggerTokens: budget.triggerTokens,
+          hardWindow: budget.hardWindow,
+          hardLimitTokens: budget.hardLimitTokens,
+          source: budget.source,
+          windowSource: budget.windowSource,
+        },
         'agent context budget',
       );
-      const runRecorder = new RunRecorder(this.services.runStore, {
-        runId,
-        threadId,
-        model: llmConfig.model,
-        promptVersion,
-        toolsetHash: toolsetHashValue,
-      });
-      recorder = runRecorder;
-      runRecorder.start();
       const callbacks = this.agentCallbacks(runRecorder);
       const model = this.services.model ?? createLlmModel(llmConfig);
       const refineToolInput = toolDeps.resolveItem
         ? buildWriteInputRefiners(specs, toolDeps.resolveItem)
         : undefined;
-      const rawModelMessages = await convertToModelMessages(context.messages, {
+      const sanitizedMessages = stripStaleImages(sanitizeIncompleteToolCalls(messages));
+      const rawModelMessages = await convertToModelMessages(sanitizedMessages, {
         tools,
         // 历史里可能有中止时悬挂的工具调用；不要让它们进入模型消息序列。
         ignoreIncompleteToolCalls: true,
       });
-      const modelMessages = pruneModelMessages(rawModelMessages);
+      const initialContext = contextManager.compactBeforeTurn(
+        rawModelMessages,
+        lastRun?.last_input_tokens ?? null,
+      );
+      const modelMessages = initialContext.changed ? initialContext.messages : rawModelMessages;
       const metadata = {
         runId,
         model: llmConfig.model,
@@ -299,6 +332,7 @@ export class AgentService {
             instructions: systemPrompt,
             tools,
             maxSteps: this.maxSteps(),
+            contextManager,
             ...(toolApproval ? { toolApproval } : {}),
             ...(refineToolInput ? { refineToolInput } : {}),
             toolApprovalSecret: APPROVAL_SECRET,
@@ -597,6 +631,7 @@ export class AgentService {
           return r;
         }),
       webSearch: resolveWebSearchProvider(this.getSetting),
+      webFetch: resolveWebFetchProvider(this.getSetting),
       ...(this.knowledge
         ? {
             knowledge: {

@@ -1,32 +1,36 @@
 /**
- * 上下文预算解析：优先手动配置，其次 provider /models 元数据，最后回退默认值。
- * 这里的数字是“输入 token 预算”，不是估算；来源会随结果返回，便于日志/设置页展示。
+ * 上下文预算解析：
+ * - 工作预算默认不再是一个固定的经济小上限：0=自动时按模型硬窗口预留 15%（至少 16k）作为压缩启动阈值，
+ *   与 OpenCode 等 harness 的“接近窗口上限才压缩”一致；provider /models 探测失败时回退 128k；
+ * - agent.context.budget_tokens 显式配置仍可覆盖为更低/更高的经济工作集（硬上限仍钳制）；
+ * - window_tokens 覆盖硬窗口；模型硬上限为窗口的 85%，永远不放大工作预算。
  */
-export const DEFAULT_CONTEXT_BUDGET_TOKENS = 24_000;
+export const DEFAULT_WORKING_BUDGET_TOKENS = 128_000;
+export const CONTEXT_RESERVE_RATIO = 0.15;
+export const MIN_CONTEXT_RESERVE_TOKENS = 16_000;
+export const COMPACT_TRIGGER_RATIO = 0.75;
+export const HARD_WINDOW_RATIO = 0.85;
 const MIN_BUDGET = 2_000;
-/** 输入预算占模型上下文窗口的比例，给输出/工具 schema 留余量。 */
-const WINDOW_BUDGET_RATIO = 0.75;
 
-export type ContextBudgetSource =
-  | 'setting-budget'
-  | 'setting-window'
-  | 'provider-window'
-  | 'fallback';
+export type ContextBudgetSource = 'setting-budget' | 'window-derived' | 'fallback';
+export type ContextWindowSource = 'setting-window' | 'provider-window' | 'unknown';
 
 export interface ContextBudgetInput {
-  /** settings agent.context.budget_tokens；0/空=自动。 */
+  /** agent.context.budget_tokens；0/空 = 自动（窗口预留 15% / 至少 16k；未知窗口回退 128k）。 */
   configuredBudget?: number | null;
-  /** settings agent.context.window_tokens；0/空=自动探测。 */
+  /** agent.context.window_tokens；0/空 = 自动探测。 */
   configuredWindow?: number | null;
-  /** provider /models 返回的上下文窗口。 */
+  /** provider /models 返回的上下文窗口（只作硬上限）。 */
   providerWindow?: number | null;
-  fallback?: number;
 }
 
 export interface ContextBudgetResult {
-  budget: number;
+  workingBudget: number;
+  triggerTokens: number;
+  hardWindow: number | null;
+  hardLimitTokens: number | null;
   source: ContextBudgetSource;
-  window: number | null;
+  windowSource: ContextWindowSource;
 }
 
 function positive(value: number | null | undefined): number | null {
@@ -34,32 +38,50 @@ function positive(value: number | null | undefined): number | null {
 }
 
 export function resolveContextBudget(input: ContextBudgetInput = {}): ContextBudgetResult {
-  const direct = positive(input.configuredBudget);
-  if (direct) {
-    return { budget: Math.max(MIN_BUDGET, direct), source: 'setting-budget', window: null };
-  }
-
+  const configuredBudget = positive(input.configuredBudget);
   const configuredWindow = positive(input.configuredWindow);
-  if (configuredWindow) {
-    return {
-      budget: Math.max(MIN_BUDGET, Math.floor(configuredWindow * WINDOW_BUDGET_RATIO)),
-      source: 'setting-window',
-      window: configuredWindow,
-    };
-  }
-
   const providerWindow = positive(input.providerWindow);
-  if (providerWindow) {
-    return {
-      budget: Math.max(MIN_BUDGET, Math.floor(providerWindow * WINDOW_BUDGET_RATIO)),
-      source: 'provider-window',
-      window: providerWindow,
-    };
+
+  const hardWindow = configuredWindow ?? providerWindow ?? null;
+  const windowSource: ContextWindowSource =
+    configuredWindow !== null
+      ? 'setting-window'
+      : providerWindow !== null
+        ? 'provider-window'
+        : 'unknown';
+  const hardLimitTokens =
+    hardWindow !== null ? Math.floor(hardWindow * HARD_WINDOW_RATIO) : null;
+
+  let workingBudget: number;
+  let source: ContextBudgetSource;
+  if (configuredBudget !== null) {
+    workingBudget = configuredBudget;
+    source = 'setting-budget';
+  } else if (hardWindow !== null) {
+    const reserve = Math.max(
+      MIN_CONTEXT_RESERVE_TOKENS,
+      Math.floor(hardWindow * CONTEXT_RESERVE_RATIO),
+    );
+    workingBudget = hardWindow - reserve;
+    source = 'window-derived';
+  } else {
+    workingBudget = DEFAULT_WORKING_BUDGET_TOKENS;
+    source = 'fallback';
   }
+  workingBudget = Math.max(MIN_BUDGET, workingBudget);
+  if (hardLimitTokens !== null) workingBudget = Math.min(workingBudget, hardLimitTokens);
+
+  const triggerTokens = Math.min(
+    Math.floor(workingBudget * COMPACT_TRIGGER_RATIO),
+    hardLimitTokens ?? Number.POSITIVE_INFINITY,
+  );
 
   return {
-    budget: input.fallback ?? DEFAULT_CONTEXT_BUDGET_TOKENS,
-    source: 'fallback',
-    window: null,
+    workingBudget,
+    triggerTokens,
+    hardWindow,
+    hardLimitTokens,
+    source,
+    windowSource,
   };
 }
