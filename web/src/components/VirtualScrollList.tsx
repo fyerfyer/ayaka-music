@@ -6,6 +6,7 @@ import {
   useRef,
   type CSSProperties,
   type ReactNode,
+  type RefObject,
 } from 'react';
 
 export interface VirtualScrollListProps<T> {
@@ -19,6 +20,8 @@ export interface VirtualScrollListProps<T> {
   overscan?: number;
   className?: string;
   style?: CSSProperties;
+  /** 滚动容器 ref（队列抽屉拖拽排序需要读取容器位置与滚动）。 */
+  scrollRef?: RefObject<HTMLDivElement>;
 }
 
 /**
@@ -34,8 +37,10 @@ export function VirtualScrollList<T>({
   overscan = 6,
   className,
   style,
+  scrollRef,
 }: VirtualScrollListProps<T>) {
-  const scrollRef = useRef<HTMLDivElement>(null);
+  const ownRef = useRef<HTMLDivElement>(null);
+  const listRef = scrollRef ?? ownRef;
   const didInitialScroll = useRef(false);
   const getItemKey = useCallback(
     (index: number) => getKey(items[index]!, index),
@@ -47,7 +52,7 @@ export function VirtualScrollList<T>({
   );
   const virtualizer = useVirtualizer({
     count: items.length,
-    getScrollElement: () => scrollRef.current,
+    getScrollElement: () => listRef.current,
     estimateSize: estimate,
     overscan,
     getItemKey,
@@ -94,7 +99,7 @@ export function VirtualScrollList<T>({
 
   return (
     <div
-      ref={scrollRef}
+      ref={listRef}
       className={className}
       style={{
         position: 'relative',

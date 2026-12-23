@@ -119,6 +119,8 @@ export const api = {
   queueMode: (mode: string) => http.post('/api/queue/mode', { mode }),
   queueClear: () => http.post('/api/queue/clear'),
   queuePlayUid: (uid: string) => http.post(`/api/queue/play/${encodeURIComponent(uid)}`),
+  queueMove: (from: number, to: number) =>
+    http.post<QueueSnapshot>('/api/queue/move', { from, to }),
   feedback: (item: Pick<MusicItem, 'platform' | 'id'>, signal: 'like' | 'dislike' | 'clear') =>
     http.post<{ sentiment?: number }>('/api/feedback', {
       platform: item.platform,

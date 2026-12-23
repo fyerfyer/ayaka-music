@@ -892,6 +892,49 @@ body.app-unfocused .connection-dot[data-connected] {
   border-radius: 50%;
 }
 
+.queue-row {
+  cursor: pointer;
+  user-select: none;
+  touch-action: pan-y;
+}
+
+.queue-drag-handle {
+  flex-shrink: 0;
+  color: var(--mantine-color-dimmed);
+  opacity: 0.55;
+  cursor: grab;
+}
+
+.queue-row:hover .queue-drag-handle {
+  opacity: 1;
+}
+
+.queue-row-dragging {
+  opacity: 0.35;
+}
+
+.queue-row-drop-above {
+  box-shadow: inset 0 2px 0 0 var(--mantine-color-grape-5);
+}
+
+.queue-row-drop-below {
+  box-shadow: inset 0 -2px 0 0 var(--mantine-color-grape-5);
+}
+
+.queue-drag-ghost {
+  position: fixed;
+  top: 0;
+  left: 0;
+  z-index: 4000;
+  max-width: 320px;
+  padding: 8px 12px;
+  border-radius: 10px;
+  border: 1px solid var(--glass-border);
+  background: var(--page-chrome-bg);
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.22);
+  pointer-events: none;
+}
+
 /* 右键菜单：与 Mantine 主题一致，支持键盘高亮 */
 .app-context-menu {
   padding: 6px;
